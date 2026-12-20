@@ -42,11 +42,11 @@ export interface ThemeConfig {
 }
 
 export const DEFAULT_THEME_CONFIG: ThemeConfig = {
-  rgb: { r: 43, g: 81, b: 78 }, // #2B514E Deep Slate Teal
-  headingFont: 'noto',
+  rgb: { r: 27, g: 52, b: 89 }, // #1B3459 Classic Navy
+  headingFont: 'noto_serif',
   headingScale: 1,
   bodyFont: 'noto',
-  bodySize: 15,
+  bodySize: 13,
   monoFont: 'jetbrains',
   monoSize: 12,
 };

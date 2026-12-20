@@ -1,118 +1,107 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
-import Link from 'next/link';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
   Edit3,
   Github,
   Globe,
-  Lock,
-  LogOut,
+  Link2,
+  Linkedin,
   Mail,
-  Printer,
+  MapPin,
+  Plus,
   RotateCcw,
+  Trash2,
+  User,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { compressImageToDataUrl } from '@/lib/theme';
-import { formatDday, getDaysUntilExpiry } from '@/lib/cv-utils';
-import type { Credential, Profile, Skill } from '@/types/cv';
+import {
+  formatDday,
+  getCurrentQuarter,
+  getDaysUntilExpiry,
+  isCredentialExpiringSoon,
+} from '@/lib/cv-utils';
+import {
+  computeLanguageProficiency,
+  formatDisplayUrl,
+  formatLanguageShortLabel,
+} from '@/components/CvPrimitives';
+import {
+  ALL_SKILL_CATEGORIES,
+  type Credential,
+  type Profile,
+  type Skill,
+  type SkillCategory,
+} from '@/types/cv';
 
-export interface TocItem {
-  id: string;
-  label: string;
-}
-
-interface SidebarProps {
+export interface SidebarProps {
   profile: Profile;
-  primaryEnglish: Credential | null;
-  paperCount: number;
-  patentCount: number;
-  topCoreSkills: Skill[];
+  skills: Skill[];
+  skillUsageMap: Record<string, number>;
+  languageCredentials: Credential[];
   selectedSkill: string;
   onSelectSkill: (skillName: string) => void;
-  tocItems: TocItem[];
-  activeSection: string;
+  cvUrl?: string;
   isOwner: boolean;
   editorMode: boolean;
-  onToggleEditorMode: () => void;
   onSaveProfile: (next: Omit<Profile, 'updated_at'>) => Promise<void>;
-  onSignOut: () => Promise<void>;
-  onNotify: (msg: string, isError?: boolean) => void;
+  onSaveSkill?: (input: Omit<Skill, 'id' | 'updated_at'> & { id?: string }) => Promise<void>;
+  onDeleteSkill?: (id: string) => Promise<void>;
+  onNotify?: (msg: string, isError?: boolean) => void;
+  readOnly?: boolean;
 }
 
 export function Sidebar({
   profile,
-  primaryEnglish,
-  paperCount,
-  patentCount,
-  topCoreSkills,
+  skills,
+  skillUsageMap,
+  languageCredentials,
   selectedSkill,
   onSelectSkill,
-  tocItems,
-  activeSection,
+  cvUrl,
   isOwner,
   editorMode,
-  onToggleEditorMode,
   onSaveProfile,
-  onSignOut,
+  onSaveSkill,
+  onDeleteSkill,
   onNotify,
+  readOnly = false,
 }: SidebarProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [editingInfo, setEditingInfo] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [name, setName] = useState(profile.name);
-  const [role, setRole] = useState(profile.role);
-  const [email, setEmail] = useState(profile.email);
-  const [githubUrl, setGithubUrl] = useState(profile.github_url);
-  const [blogUrl, setBlogUrl] = useState(profile.blog_url);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
-  const openInlineEdit = () => {
-    setName(profile.name);
-    setRole(profile.role);
-    setEmail(profile.email);
-    setGithubUrl(profile.github_url);
-    setBlogUrl(profile.blog_url);
-    setEditingInfo(true);
-  };
+  // Inline Skill CRUD modal state (owner + editor mode only)
+  const [skillModalOpen, setSkillModalOpen] = useState(false);
+  const [editingSkillId, setEditingSkillId] = useState('');
+  const [skillCategory, setSkillCategory] = useState<SkillCategory>('열유체 · 에너지 해석 SW');
+  const [skillName, setSkillName] = useState('');
+  const [skillLevel, setSkillLevel] = useState(3);
+  const [skillQuarter, setSkillQuarter] = useState(getCurrentQuarter());
+  const [savingSkill, setSavingSkill] = useState(false);
 
-  const handleSaveInline = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !role.trim()) return;
-    setSaving(true);
-    try {
-      await onSaveProfile({
-        ...profile,
-        name: name.trim(),
-        role: role.trim(),
-        email: email.trim(),
-        github_url: githubUrl.trim(),
-        blog_url: blogUrl.trim(),
-      });
-      setEditingInfo(false);
-      onNotify('프로필 정보를 저장했습니다.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : '프로필 저장 실패', true);
-    } finally {
-      setSaving(false);
-    }
-  };
+  const canEdit = !readOnly && isOwner && editorMode;
+
+  const sortedSkills = useMemo(() => {
+    return [...skills].sort((a, b) => {
+      if (b.level !== a.level) return b.level - a.level;
+      return (skillUsageMap[b.id] || 0) - (skillUsageMap[a.id] || 0);
+    });
+  }, [skills, skillUsageMap]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingAvatar(true);
     try {
-      const dataUrl = await compressImageToDataUrl(file, 320, 320, 0.85);
-      await onSaveProfile({
-        ...profile,
-        avatar_url: dataUrl,
-      });
-      onNotify('프로필 사진을 업데이트했습니다.');
+      const dataUrl = await compressImageToDataUrl(file, 360, 360, 0.85);
+      await onSaveProfile({ ...profile, avatar_url: dataUrl });
+      onNotify?.('프로필 사진을 업데이트했습니다.');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : '사진 업로드 실패', true);
+      onNotify?.(err instanceof Error ? err.message : '사진 업로드 실패', true);
     } finally {
       setUploadingAvatar(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -122,449 +111,448 @@ export function Sidebar({
   const handleResetAvatar = async () => {
     setUploadingAvatar(true);
     try {
-      await onSaveProfile({
-        ...profile,
-        avatar_url: '',
-      });
-      onNotify('프로필 사진을 초기화했습니다.');
+      await onSaveProfile({ ...profile, avatar_url: '' });
+      onNotify?.('프로필 사진을 초기화했습니다.');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : '초기화 실패', true);
+      onNotify?.(err instanceof Error ? err.message : '초기화 실패', true);
     } finally {
       setUploadingAvatar(false);
     }
   };
 
-  const initials = (profile.name || 'CV').slice(0, 2);
+  const openAddSkill = () => {
+    setEditingSkillId('');
+    setSkillCategory('열유체 · 에너지 해석 SW');
+    setSkillName('');
+    setSkillLevel(3);
+    setSkillQuarter(getCurrentQuarter());
+    setSkillModalOpen(true);
+  };
+
+  const openEditSkill = (sk: Skill) => {
+    setEditingSkillId(sk.id);
+    setSkillCategory(sk.category);
+    setSkillName(sk.name);
+    setSkillLevel(sk.level);
+    setSkillQuarter(sk.last_used_quarter || getCurrentQuarter());
+    setSkillModalOpen(true);
+  };
+
+  const handleSubmitSkill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveSkill) return;
+    const normQ = skillQuarter.trim().replace(/\s+/, '-').toUpperCase();
+    if (!skillName.trim() || !/^\d{4}-Q[1-4]$/.test(normQ)) {
+      onNotify?.('역량명과 최근 사용 분기(예: 2026-Q4)를 입력해 주세요.', true);
+      return;
+    }
+    setSavingSkill(true);
+    try {
+      await onSaveSkill({
+        id: editingSkillId || undefined,
+        category: skillCategory,
+        name: skillName.trim(),
+        level: skillLevel,
+        last_used_quarter: normQ,
+      });
+      setSkillModalOpen(false);
+      onNotify?.('역량 항목을 저장했습니다.');
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : '저장 실패', true);
+    } finally {
+      setSavingSkill(false);
+    }
+  };
+
+  const githubIsLinkedin = (profile.github_url || '').toLowerCase().includes('linkedin.com');
+  const displayCvUrl = cvUrl || 'https://engineer-cv-timeline.cloud.run/';
+
+  // Contact rows (rendered conditionally so no empty rows/broken icons appear)
+  const contactRows = [
+    profile.email
+      ? {
+          key: 'email',
+          icon: <Mail size={13} strokeWidth={2} aria-hidden="true" />,
+          label: profile.email,
+          href: `mailto:${profile.email}`,
+          external: false,
+        }
+      : null,
+    profile.location
+      ? {
+          key: 'location',
+          icon: <MapPin size={13} strokeWidth={2} aria-hidden="true" />,
+          label: profile.location,
+          href: '',
+          external: false,
+        }
+      : null,
+    profile.github_url
+      ? {
+          key: 'github',
+          icon: githubIsLinkedin ? (
+            <Linkedin size={13} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <Github size={13} strokeWidth={2} aria-hidden="true" />
+          ),
+          label: formatDisplayUrl(profile.github_url),
+          href: profile.github_url,
+          external: true,
+        }
+      : null,
+    profile.blog_url
+      ? {
+          key: 'blog',
+          icon: <Globe size={13} strokeWidth={2} aria-hidden="true" />,
+          label: formatDisplayUrl(profile.blog_url),
+          href: profile.blog_url,
+          external: true,
+        }
+      : null,
+    {
+      key: 'webcv',
+      icon: <Link2 size={13} strokeWidth={2} aria-hidden="true" />,
+      label: formatDisplayUrl(displayCvUrl),
+      href: displayCvUrl,
+      external: true,
+    },
+  ].filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+  // Build language rows: Korean Native + active language credentials
+  const languageRows = useMemo(() => {
+    const items: {
+      id: string;
+      name: string;
+      pct: number;
+      detail: string;
+      soon: boolean;
+    }[] = [
+      {
+        id: 'lang-ko-native',
+        name: '한국어',
+        pct: 100,
+        detail: '모국어 (Native)',
+        soon: false,
+      },
+    ];
+    for (const c of languageCredentials) {
+      const days = getDaysUntilExpiry(c);
+      const ddayText = days !== null ? ` · ${formatDday(days)}` : '';
+      items.push({
+        id: c.id,
+        name: formatLanguageShortLabel(c),
+        pct: computeLanguageProficiency(c),
+        detail: `${c.name} ${c.score_or_grade}${ddayText}`,
+        soon: isCredentialExpiringSoon(c),
+      });
+    }
+    return items;
+  }, [languageCredentials]);
 
   return (
-    <>
-      {/* Mobile Compact Header (<1024px) */}
-      <header
-        className="no-print lg:hidden sticky top-0 z-30 border-b"
-        style={{
-          backgroundColor: 'var(--bg-sidebar)',
-          color: 'var(--sidebar-text)',
-          borderColor: 'var(--sidebar-border)',
-        }}
-      >
-        <div className="px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-10 h-10 rounded-full shrink-0 overflow-hidden flex items-center justify-center font-bold text-sm"
-              style={{ backgroundColor: 'var(--sidebar-pill)' }}
-            >
+    <aside className="cv-sidebar" aria-label="프로필 및 기본 정보">
+      {/* Inverted Navy Arch Profile Frame */}
+      <div className="flex flex-col items-center">
+        <div className="cv-arch-wrap">
+          <div className="cv-arch">
+            <div className="cv-avatar-ring group">
               {profile.avatar_url ? (
-                <img
-                  src={profile.avatar_url}
-                  alt={profile.name}
-                  className="w-full h-full object-cover"
-                />
+                <img src={profile.avatar_url} alt={profile.name} />
               ) : (
-                initials
+                <User
+                  size={64}
+                  strokeWidth={1.5}
+                  color="#64748B"
+                  aria-hidden="true"
+                />
+              )}
+
+              {canEdit && (
+                <>
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={() => fileRef.current?.click()}
+                    title="프로필 사진 업로드 (JPG/PNG/WebP)"
+                    className="no-print absolute inset-0 rounded-full bg-[#132541]/65 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-medium opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  >
+                    <Camera size={18} aria-hidden="true" />
+                    <span>{uploadingAvatar ? '업로드...' : '사진 변경'}</span>
+                  </button>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleAvatarUpload}
+                    className="hidden"
+                  />
+                </>
               )}
             </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold truncate">{profile.name}</p>
-              <p
-                className="text-xs truncate"
-                style={{ color: 'var(--sidebar-muted)' }}
-              >
-                {profile.role}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {isOwner && (
-              <button
-                type="button"
-                onClick={onToggleEditorMode}
-                className="px-2.5 py-1.5 rounded-md text-xs font-bold cursor-pointer transition-opacity"
-                style={{
-                  backgroundColor: editorMode ? '#0D9488' : 'var(--sidebar-pill)',
-                  color: editorMode ? '#FFFFFF' : 'var(--sidebar-text)',
-                }}
-              >
-                {editorMode ? '편집·고과 ON' : '편집 모드'}
-              </button>
-            )}
-            <Link
-              href="/export/cv"
-              className="px-2.5 py-1.5 rounded-md text-xs font-bold inline-flex items-center gap-1"
-              style={{
-                backgroundColor: 'var(--sidebar-pill)',
-                color: 'var(--sidebar-text)',
-              }}
-            >
-              <Printer className="w-3.5 h-3.5" />
-              PDF
-            </Link>
           </div>
         </div>
 
-        {/* Mobile Horizontal Scroll TOC */}
-        <nav
-          aria-label="섹션 목차"
-          className="no-scrollbar flex items-center gap-1 overflow-x-auto px-4 py-2 border-t"
-          style={{ borderColor: 'var(--sidebar-border)' }}
-        >
-          {tocItems.map((item) => {
-            const active = activeSection === item.id;
-            return (
-              <a
-                key={item.id}
-                href={`#${item.id}`}
-                className="shrink-0 px-2.5 py-1 rounded-full text-xs transition-colors"
-                style={{
-                  backgroundColor: active ? 'var(--sidebar-pill)' : 'transparent',
-                  color: active ? 'var(--sidebar-text)' : 'var(--sidebar-muted)',
-                  fontWeight: active ? 700 : 400,
-                }}
-              >
-                {item.label}
-              </a>
-            );
-          })}
-        </nav>
-      </header>
-
-      {/* Desktop Fixed Sidebar (w-72 = 288px, sticky, no-scrollbar, NO inner white card boxes) */}
-      <aside
-        className="no-print hidden lg:flex lg:flex-col lg:justify-between w-72 shrink-0 sticky top-0 h-screen overflow-y-auto no-scrollbar px-6 py-7"
-        style={{
-          backgroundColor: 'var(--bg-sidebar)',
-          color: 'var(--sidebar-text)',
-        }}
-      >
-        <div>
-          {/* Avatar + Identity */}
-          <div
-            className="pb-5 border-b"
-            style={{ borderColor: 'var(--sidebar-border)' }}
+        {canEdit && profile.avatar_url && (
+          <button
+            type="button"
+            disabled={uploadingAvatar}
+            onClick={handleResetAvatar}
+            className="no-print mt-1.5 inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--navy)] cursor-pointer"
           >
-            <div className="flex items-center gap-3.5">
-              <div className="relative group shrink-0">
-                <div
-                  className="w-14 h-14 rounded-full overflow-hidden flex items-center justify-center text-base font-bold"
-                  style={{
-                    backgroundColor: 'var(--sidebar-pill)',
-                    border: '1px solid var(--sidebar-border)',
-                  }}
-                >
-                  {profile.avatar_url ? (
-                    <img
-                      src={profile.avatar_url}
-                      alt={profile.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    initials
-                  )}
-                </div>
+            <RotateCcw size={11} aria-hidden="true" />
+            <span>사진 초기화</span>
+          </button>
+        )}
+      </div>
 
-                {isOwner && editorMode && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={uploadingAvatar}
-                      onClick={() => fileRef.current?.click()}
-                      title="프로필 사진 업로드 (JPG/PNG)"
-                      className="absolute inset-0 rounded-full bg-black/55 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                    >
-                      <Camera className="w-4 h-4" />
-                    </button>
-                    <input
-                      ref={fileRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handleAvatarUpload}
-                      className="hidden"
-                    />
-                  </>
+      {/* CONTACT */}
+      <section className="cv-side-section" aria-labelledby="side-contact-heading">
+        <h2 id="side-contact-heading" className="cv-side-heading">
+          <span>Contact</span>
+        </h2>
+        <ul className="cv-contact-list">
+          {contactRows.map((row) => (
+            <li key={row.key} className="cv-contact-item">
+              <span className="cv-side-icon-badge" aria-hidden="true">
+                {row.icon}
+              </span>
+              <span className="cv-contact-text">
+                {row.href ? (
+                  <a
+                    href={row.href}
+                    target={row.external ? '_blank' : undefined}
+                    rel={row.external ? 'noopener noreferrer' : undefined}
+                  >
+                    {row.label}
+                  </a>
+                ) : (
+                  row.label
                 )}
-              </div>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-              <div className="min-w-0 flex-1">
-                {!editingInfo ? (
-                  <div className="group/name">
-                    <div className="flex items-center justify-between gap-1">
-                      <h2 className="text-lg font-bold tracking-tight truncate">
-                        {profile.name}
-                      </h2>
-                      {isOwner && editorMode && (
-                        <button
-                          type="button"
-                          onClick={openInlineEdit}
-                          title="프로필 인라인 수정"
-                          className="p-1 rounded hover:opacity-100 opacity-75 cursor-pointer"
-                          style={{ color: 'var(--sidebar-text)' }}
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                    <p
-                      className="text-xs leading-snug mt-0.5"
-                      style={{ color: 'var(--sidebar-muted)' }}
-                    >
-                      {profile.role}
-                    </p>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-
-            {isOwner && editorMode && profile.avatar_url && !editingInfo && (
+      {/* SKILLS */}
+      {(canEdit || sortedSkills.length > 0) && (
+        <section className="cv-side-section" aria-labelledby="side-skills-heading">
+          <h2 id="side-skills-heading" className="cv-side-heading">
+            <span>Skills</span>
+            {canEdit && onSaveSkill && (
               <button
                 type="button"
-                disabled={uploadingAvatar}
-                onClick={handleResetAvatar}
-                className="mt-2 inline-flex items-center gap-1 text-[11px] opacity-80 hover:opacity-100 cursor-pointer"
-                style={{ color: 'var(--sidebar-muted)' }}
+                onClick={openAddSkill}
+                title="역량 추가"
+                className="no-print inline-flex items-center justify-center w-5 h-5 rounded-full bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)] cursor-pointer"
               >
-                <RotateCcw className="w-3 h-3" />
-                사진 초기화
+                <Plus size={12} aria-hidden="true" />
               </button>
             )}
+          </h2>
 
-            {/* Inline Profile Editor */}
-            {editingInfo && isOwner && editorMode ? (
-              <form onSubmit={handleSaveInline} className="mt-4 space-y-2 text-xs">
-                <input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="이름"
-                  className="w-full px-2.5 py-1.5 rounded bg-white text-[#13294B] text-xs font-medium"
-                />
-                <input
-                  required
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  placeholder="직무 타이틀"
-                  className="w-full px-2.5 py-1.5 rounded bg-white text-[#13294B] text-xs"
-                />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="이메일"
-                  className="w-full px-2.5 py-1.5 rounded bg-white text-[#13294B] text-xs"
-                />
-                <input
-                  type="url"
-                  value={githubUrl}
-                  onChange={(e) => setGithubUrl(e.target.value)}
-                  placeholder="GitHub URL"
-                  className="w-full px-2.5 py-1.5 rounded bg-white text-[#13294B] text-xs"
-                />
-                <input
-                  type="url"
-                  value={blogUrl}
-                  onChange={(e) => setBlogUrl(e.target.value)}
-                  placeholder="블로그 URL"
-                  className="w-full px-2.5 py-1.5 rounded bg-white text-[#13294B] text-xs"
-                />
-                <div className="flex items-center gap-1.5 pt-1">
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded bg-[#2563EB] text-white font-bold cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    저장
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingInfo(false)}
-                    className="px-2.5 py-1.5 rounded cursor-pointer"
-                    style={{ backgroundColor: 'var(--sidebar-pill)' }}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div
-                className="mt-4 space-y-1.5 text-xs"
-                style={{ color: 'var(--sidebar-muted)' }}
-              >
-                {profile.email && (
-                  <a
-                    href={`mailto:${profile.email}`}
-                    className="flex items-center gap-2 hover:opacity-100 opacity-90 truncate"
-                  >
-                    <Mail className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{profile.email}</span>
-                  </a>
-                )}
-                <div className="flex items-center gap-3 pt-0.5">
-                  {profile.github_url && (
-                    <a
-                      href={profile.github_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 hover:opacity-100 opacity-90"
-                    >
-                      <Github className="w-3.5 h-3.5" />
-                      GitHub
-                    </a>
-                  )}
-                  {profile.blog_url && (
-                    <a
-                      href={profile.blog_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 hover:opacity-100 opacity-90"
-                    >
-                      <Globe className="w-3.5 h-3.5" />
-                      블로그
-                    </a>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Compact Static Spec Summary (Directly on sidebar bg, NO inner boxes) */}
-          <div
-            className="py-5 border-b space-y-3"
-            style={{ borderColor: 'var(--sidebar-border)' }}
-          >
-            <p
-              className="mono-scaled uppercase tracking-wider font-semibold"
-              style={{ color: 'var(--sidebar-muted)' }}
-            >
-              핵심 스펙 요약
-            </p>
-            <dl className="space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <dt style={{ color: 'var(--sidebar-muted)' }}>어학 성적</dt>
-                <dd className="mono-scaled font-medium tabular-nums text-right">
-                  {primaryEnglish
-                    ? `${primaryEnglish.name.split(' ')[0]} ${primaryEnglish.score_or_grade} (${formatDday(getDaysUntilExpiry(primaryEnglish))})`
-                    : '-'}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt style={{ color: 'var(--sidebar-muted)' }}>논문 · 특허</dt>
-                <dd className="mono-scaled font-medium tabular-nums">
-                  논문 {paperCount} · 특허 {patentCount}
-                </dd>
-              </div>
-            </dl>
-
-            {topCoreSkills.length > 0 && (
-              <div className="pt-1 flex flex-wrap gap-1.5">
-                {topCoreSkills.map((sk) => {
-                  const active = selectedSkill.toLowerCase() === sk.name.toLowerCase();
-                  return (
-                    <button
-                      key={sk.id}
-                      type="button"
-                      onClick={() => onSelectSkill(active ? '' : sk.name)}
-                      className="px-2 py-0.5 rounded-full text-[11px] font-mono transition-colors cursor-pointer"
-                      style={{
-                        backgroundColor: active ? '#2563EB' : 'var(--sidebar-pill)',
-                        color: active ? '#FFFFFF' : 'var(--sidebar-text)',
-                      }}
-                    >
-                      {sk.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Scroll-Spy TOC */}
-          <nav aria-label="섹션 목차" className="py-5">
-            <p
-              className="mono-scaled uppercase tracking-wider font-semibold mb-2.5"
-              style={{ color: 'var(--sidebar-muted)' }}
-            >
-              목차
-            </p>
-            <ul className="space-y-1">
-              {tocItems.map((item) => {
-                const active = activeSection === item.id;
+          {sortedSkills.length === 0 ? (
+            <p className="text-[12px] text-[var(--text-muted)]">등록된 핵심 역량이 없습니다.</p>
+          ) : (
+            <ul className="cv-skill-list">
+              {sortedSkills.map((sk) => {
+                const active = selectedSkill.toLowerCase() === sk.name.toLowerCase();
+                const usage = skillUsageMap[sk.id] || 0;
                 return (
-                  <li key={item.id}>
-                    <a
-                      href={`#${item.id}`}
-                      className="flex items-center gap-2 px-3 py-1.5 rounded-md text-[13px] transition-colors"
-                      style={{
-                        backgroundColor: active ? 'var(--sidebar-pill)' : 'transparent',
-                        color: active ? 'var(--sidebar-text)' : 'var(--sidebar-muted)',
-                        fontWeight: active ? 700 : 400,
-                      }}
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{
-                          backgroundColor: active ? '#60A5FA' : 'transparent',
-                        }}
-                      />
-                      <span>{item.label}</span>
-                    </a>
+                  <li key={sk.id} className="cv-skill-item group">
+                    {readOnly ? (
+                      <span className="inline-flex items-start gap-2.5 min-w-0">
+                        <span className="cv-navy-dot" aria-hidden="true" />
+                        <span className="break-words">{sk.name}</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onSelectSkill(active ? '' : sk.name)}
+                        className={`cv-bullet-btn ${active ? 'active' : ''}`}
+                        title={
+                          usage > 0
+                            ? `${sk.name} · 활용 프로젝트 ${usage}건 (클릭해 타임라인 필터)`
+                            : `${sk.name} (클릭해 타임라인 필터)`
+                        }
+                      >
+                        <span className="cv-navy-dot" aria-hidden="true" />
+                        <span className="cv-bullet-label break-words">{sk.name}</span>
+                      </button>
+                    )}
+
+                    {canEdit && onSaveSkill && onDeleteSkill && (
+                      <span className="no-print inline-flex items-center gap-1 shrink-0 opacity-70 group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() => openEditSkill(sk)}
+                          title="수정"
+                          className="p-0.5 text-[var(--text-muted)] hover:text-[var(--navy)] cursor-pointer"
+                        >
+                          <Edit3 size={11} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!confirm(`"${sk.name}" 역량을 삭제할까요?`)) return;
+                            await onDeleteSkill(sk.id);
+                          }}
+                          title="삭제"
+                          className="p-0.5 text-red-600 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 size={11} aria-hidden="true" />
+                        </button>
+                      </span>
+                    )}
                   </li>
                 );
               })}
             </ul>
-          </nav>
-        </div>
-
-        {/* Bottom Permission-Based Action Area */}
-        <div
-          className="pt-5 border-t space-y-2.5"
-          style={{ borderColor: 'var(--sidebar-border)' }}
-        >
-          {isOwner && (
-            <button
-              type="button"
-              onClick={onToggleEditorMode}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-              style={{
-                backgroundColor: editorMode ? '#0D9488' : 'var(--sidebar-pill)',
-                color: editorMode ? '#FFFFFF' : 'var(--sidebar-text)',
-              }}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5" />
-                {editorMode ? '편집자 · 고과 모드' : '대외 CV 모드'}
-              </span>
-              <span className="font-mono text-[11px] uppercase">
-                {editorMode ? 'ON' : 'OFF'}
-              </span>
-            </button>
           )}
+        </section>
+      )}
 
-          <Link
-            href="/export/cv"
-            className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-bold transition-opacity hover:opacity-90"
-            style={{
-              backgroundColor: 'var(--sidebar-pill)',
-              color: 'var(--sidebar-text)',
-              border: '1px solid var(--sidebar-border)',
-            }}
+      {/* LANGUAGES */}
+      <section className="cv-side-section" aria-labelledby="side-languages-heading">
+        <h2 id="side-languages-heading" className="cv-side-heading">
+          <span>Languages</span>
+        </h2>
+        <div className="cv-lang-list">
+          {languageRows.map((row) => (
+            <div key={row.id} className="cv-lang-row">
+              <span className="cv-lang-name">{row.name}</span>
+              <div
+                className="cv-lang-track"
+                role="progressbar"
+                aria-valuenow={row.pct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`${row.name} 숙련도 ${row.pct}%`}
+              >
+                <div className="cv-lang-fill" style={{ width: `${row.pct}%` }} />
+              </div>
+              <span className="cv-lang-pct">{row.pct}%</span>
+              <span
+                className={`cv-lang-meta ${row.soon && canEdit ? 'text-amber-700 font-semibold' : ''}`}
+              >
+                {row.detail}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* REFERENCES */}
+      <section className="cv-side-section" aria-labelledby="side-references-heading">
+        <h2 id="side-references-heading" className="cv-side-heading">
+          <span>References</span>
+        </h2>
+        <div className="cv-contact-item">
+          <span className="cv-side-icon-badge" aria-hidden="true">
+            <UserCheck size={13} strokeWidth={2} />
+          </span>
+          <span className="cv-contact-text" style={{ wordBreak: 'keep-all' }}>
+            요청 시 제공 (Available Upon Request)
+          </span>
+        </div>
+      </section>
+
+      {/* Skill Modal (Owner + Editor Mode Only) */}
+      {skillModalOpen && canEdit && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitSkill}
+            className="w-full max-w-sm bg-white rounded-[10px] border border-[var(--border)] p-5 space-y-3 shadow-xl text-xs"
           >
-            <Printer className="w-3.5 h-3.5" />
-            A4 경력기술서 PDF 저장
-          </Link>
+            <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border)]">
+              <h3 className="text-sm font-bold text-[var(--navy)]">
+                {editingSkillId ? '역량 / SW 수정' : '역량 / SW 추가'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSkillModalOpen(false)}
+                className="p-1 text-[var(--text-muted)] hover:text-[var(--navy)] cursor-pointer"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
 
-          {isOwner && (
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="w-full flex items-center justify-center gap-1.5 py-1 text-[11px] opacity-75 hover:opacity-100 cursor-pointer"
-              style={{ color: 'var(--sidebar-muted)' }}
-            >
-              <LogOut className="w-3 h-3" />
-              관리자 로그아웃
-            </button>
-          )}
+            <div>
+              <label className="block font-semibold text-[var(--text-main)] mb-1">분류</label>
+              <select
+                value={skillCategory}
+                onChange={(e) => setSkillCategory(e.target.value as SkillCategory)}
+                className="w-full border border-[var(--border)] rounded-md px-2.5 py-2 bg-white"
+              >
+                {ALL_SKILL_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[var(--text-main)] mb-1">명칭 *</label>
+              <input
+                required
+                value={skillName}
+                onChange={(e) => setSkillName(e.target.value)}
+                placeholder="예: ANSYS Fluent, Revit MEP"
+                className="w-full border border-[var(--border)] rounded-md px-3 py-2"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block font-semibold text-[var(--text-main)] mb-1">
+                  숙련도 (1~4)
+                </label>
+                <select
+                  value={skillLevel}
+                  onChange={(e) => setSkillLevel(Number(e.target.value))}
+                  className="w-full border border-[var(--border)] rounded-md px-2.5 py-2 bg-white"
+                >
+                  <option value={1}>1 - 기초</option>
+                  <option value={2}>2 - 프로젝트 활용</option>
+                  <option value={3}>3 - 독립 수행</option>
+                  <option value={4}>4 - 실무 주도</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-[var(--text-main)] mb-1">
+                  최근 사용 분기
+                </label>
+                <input
+                  required
+                  value={skillQuarter}
+                  onChange={(e) => setSkillQuarter(e.target.value)}
+                  placeholder="2026-Q4"
+                  className="w-full border border-[var(--border)] rounded-md px-2.5 py-2 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
+              <button
+                type="button"
+                onClick={() => setSkillModalOpen(false)}
+                className="px-3.5 py-1.5 rounded-md border border-[var(--border)] text-[var(--text-muted)] cursor-pointer"
+              >
+                취소
+              </button>
+              <button
+                type="submit"
+                disabled={savingSkill}
+                className="inline-flex items-center gap-1 px-4 py-1.5 rounded-md bg-[var(--navy)] text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                <Check size={14} aria-hidden="true" />
+                저장
+              </button>
+            </div>
+          </form>
         </div>
-      </aside>
-    </>
+      )}
+    </aside>
   );
 }

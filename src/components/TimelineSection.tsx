@@ -4,6 +4,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Award,
   BookOpen,
+  Briefcase,
   Check,
   ClipboardList,
   Edit3,
@@ -21,6 +22,7 @@ import {
   formatQuarterDisplay,
   getCurrentQuarter,
 } from '@/lib/cv-utils';
+import { formatCvPeriod, splitBulletLines } from '@/components/CvPrimitives';
 import { compressImageToDataUrl } from '@/lib/theme';
 import type {
   BlogPost,
@@ -68,6 +70,7 @@ interface TimelineSectionProps {
   onOpenLightbox: (photos: ProjectPhoto[], index: number) => void;
   onOpenReviewExport: () => void;
   onNotify: (msg: string, isError?: boolean) => void;
+  readOnly?: boolean;
 }
 
 export function TimelineSection({
@@ -91,7 +94,10 @@ export function TimelineSection({
   onOpenLightbox,
   onOpenReviewExport,
   onNotify,
+  readOnly = false,
 }: TimelineSectionProps) {
+  const canEdit = !readOnly && isOwner && editorMode;
+
   const [modalOpen, setModalOpen] = useState(false);
   const [modalTab, setModalTab] = useState<'public' | 'review'>('public');
   const [editingId, setEditingId] = useState('');
@@ -111,7 +117,6 @@ export function TimelineSection({
   const [managerNote, setManagerNote] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Inline confidential review editing directly inside a project card
   const [inlineRevProjectId, setInlineRevProjectId] = useState<string | null>(null);
   const [inlineRevForm, setInlineRevForm] = useState({
     kpi_target: '',
@@ -121,7 +126,6 @@ export function TimelineSection({
     manager_note: '',
   });
 
-  // Photo uploading state
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadTargetProject, setUploadTargetProject] = useState<Project | null>(null);
   const [uploadingPhotoFor, setUploadingPhotoFor] = useState<string | null>(null);
@@ -151,48 +155,13 @@ export function TimelineSection({
     return map;
   }, [blogPosts]);
 
-  const availableQuarters = useMemo(() => {
-    const set = new Set<string>();
-    for (const p of projects) {
-      if (p.quarter) set.add(p.quarter);
-    }
-    return Array.from(set).sort(compareQuartersDesc);
-  }, [projects]);
-
-  const filteredProjects = useMemo(() => {
-    return projects.filter((p) => {
-      if (selectedQuarter && p.quarter !== selectedQuarter) return false;
-      if (selectedSkill) {
-        const names = (p.skill_ids || [])
-          .map((id) => skillById.get(id)?.name?.toLowerCase())
-          .filter(Boolean);
-        if (!names.includes(selectedSkill.toLowerCase())) return false;
-      }
-      return true;
-    });
-  }, [projects, selectedQuarter, selectedSkill, skillById]);
-
-  const timelineGroups = useMemo(() => {
-    const groups = new Map<
-      string,
-      {
-        quarter: string;
-        projects: Project[];
-        milestones: { id: string; label: string }[];
-      }
-    >();
-
-    for (const p of filteredProjects) {
-      if (!groups.has(p.quarter)) {
-        groups.set(p.quarter, { quarter: p.quarter, projects: [], milestones: [] });
-      }
-      groups.get(p.quarter)!.projects.push(p);
-    }
-
+  const milestonesByQuarter = useMemo(() => {
+    const map: Record<string, { id: string; label: string }[]> = {};
     for (const pub of publicationsPatents) {
       const q = dateToQuarter(pub.published_at);
-      if (q && groups.has(q)) {
-        groups.get(q)!.milestones.push({
+      if (q) {
+        map[q] = map[q] || [];
+        map[q].push({
           id: `pub-${pub.id}`,
           label: `${pub.type === 'patent' ? '특허' : '논문'} · ${pub.title}`,
         });
@@ -200,18 +169,67 @@ export function TimelineSection({
     }
     for (const cred of credentials) {
       const q = dateToQuarter(cred.acquired_at);
-      if (q && groups.has(q)) {
-        groups.get(q)!.milestones.push({
+      if (q) {
+        map[q] = map[q] || [];
+        map[q].push({
           id: `cred-${cred.id}`,
           label: `${cred.name} (${cred.score_or_grade})`,
         });
       }
     }
+    return map;
+  }, [publicationsPatents, credentials]);
 
-    return Array.from(groups.values()).sort((a, b) =>
-      compareQuartersDesc(a.quarter, b.quarter)
-    );
-  }, [filteredProjects, publicationsPatents, credentials]);
+  const sortedProjects = useMemo(() => {
+    return [...projects].sort((a, b) => {
+      const qDiff = compareQuartersDesc(a.quarter, b.quarter);
+      if (qDiff !== 0) return qDiff;
+      return (b.created_at || '').localeCompare(a.created_at || '');
+    });
+  }, [projects]);
+
+  const availableYears = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of sortedProjects) {
+      const y = (p.quarter || '').slice(0, 4);
+      if (/^\d{4}$/.test(y)) set.add(y);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [sortedProjects]);
+
+  const availableQuarters = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of sortedProjects) {
+      if (p.quarter) set.add(p.quarter);
+    }
+    return Array.from(set).sort(compareQuartersDesc);
+  }, [sortedProjects]);
+
+  // Helper to check if a project matches active filter (quarter or year + skill)
+  const matchesFilter = (p: Project): boolean => {
+    if (selectedQuarter) {
+      if (/^\d{4}$/.test(selectedQuarter)) {
+        if (!(p.quarter || '').startsWith(selectedQuarter)) return false;
+      } else if (p.quarter !== selectedQuarter) {
+        return false;
+      }
+    }
+    if (selectedSkill) {
+      const names = (p.skill_ids || [])
+        .map((id) => skillById.get(id)?.name?.toLowerCase())
+        .filter(Boolean);
+      if (!names.includes(selectedSkill.toLowerCase())) return false;
+    }
+    return true;
+  };
+
+  const visibleCount = useMemo(
+    () => sortedProjects.filter(matchesFilter).length,
+    [sortedProjects, selectedQuarter, selectedSkill, skillById]
+  );
+
+  // Track first occurrence of each quarter so milestones show once per quarter group
+  const shownMilestoneQuarters = new Set<string>();
 
   const openAddModal = () => {
     setEditingId('');
@@ -263,6 +281,11 @@ export function TimelineSection({
     }
     setSaving(true);
     try {
+      const hasReviewData =
+        kpiTarget.trim() ||
+        kpiActual.trim() ||
+        troubleshooting.trim() ||
+        managerNote.trim();
       await onSaveProjectWithReview(
         {
           id: editingId || undefined,
@@ -273,34 +296,36 @@ export function TimelineSection({
           role: role.trim() || 'HVAC 엔지니어',
           summary_public: summary.trim(),
           impact_public: impact.trim(),
-          skill_ids: skillIds,
+          skill_ids: Array.from(new Set(skillIds)),
           is_public: isPublic,
         },
-        {
-          kpi_target: kpiTarget.trim(),
-          kpi_actual: kpiActual.trim(),
-          contribution_pct: contribution,
-          troubleshooting: troubleshooting.trim(),
-          manager_note: managerNote.trim(),
-        }
+        hasReviewData
+          ? {
+              kpi_target: kpiTarget.trim(),
+              kpi_actual: kpiActual.trim(),
+              contribution_pct: contribution,
+              troubleshooting: troubleshooting.trim(),
+              manager_note: managerNote.trim(),
+            }
+          : null
       );
       setModalOpen(false);
-      onNotify('프로젝트와 고과 정보를 저장했습니다.');
+      onNotify('프로젝트 정보를 저장했습니다.');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : '저장 실패', true);
+      onNotify(err instanceof Error ? err.message : '프로젝트 저장 실패', true);
     } finally {
       setSaving(false);
     }
   };
 
   const startInlineReviewEdit = (projectId: string) => {
-    const existing = reviews[projectId];
+    const rev = reviews[projectId];
     setInlineRevForm({
-      kpi_target: existing?.kpi_target || '',
-      kpi_actual: existing?.kpi_actual || '',
-      contribution_pct: existing?.contribution_pct ?? 70,
-      troubleshooting: existing?.troubleshooting || '',
-      manager_note: existing?.manager_note || '',
+      kpi_target: rev?.kpi_target || '',
+      kpi_actual: rev?.kpi_actual || '',
+      contribution_pct: rev?.contribution_pct ?? 70,
+      troubleshooting: rev?.troubleshooting || '',
+      manager_note: rev?.manager_note || '',
     });
     setInlineRevProjectId(projectId);
   };
@@ -310,7 +335,7 @@ export function TimelineSection({
     try {
       await onSaveReviewOnly(projectId, inlineRevForm);
       setInlineRevProjectId(null);
-      onNotify('비공개 고과 KPI를 저장했습니다.');
+      onNotify('사내 비공개 고과 기록을 저장했습니다.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '고과 저장 실패', true);
     } finally {
@@ -352,555 +377,538 @@ export function TimelineSection({
   };
 
   return (
-    <section id="section-timeline" className="scroll-mt-24 space-y-6">
+    <section
+      id="section-timeline"
+      className="cv-main-section scroll-mt-16"
+      aria-labelledby="heading-work-experience"
+    >
       {/* Hidden shared multi-file photo input */}
-      <input
-        ref={photoInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        multiple
-        onChange={handlePhotoFilesSelected}
-        className="hidden"
-      />
+      {canEdit && (
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          multiple
+          onChange={handlePhotoFilesSelected}
+          className="hidden"
+        />
+      )}
 
-      {/* Section Title + Add Project */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <h2 className="heading-scaled-lg font-bold text-[var(--text-primary)] tracking-tight">
-            분기별 프로젝트 타임라인
-          </h2>
-          <span className="mono-scaled text-[var(--text-muted)] tabular-nums">
-            {filteredProjects.length}건
+      {/* Section Header */}
+      <div className="cv-main-section-head">
+        <div className="cv-main-heading-group">
+          <span className="cv-main-icon-badge" aria-hidden="true">
+            <Briefcase size={16} strokeWidth={1.9} />
           </span>
+          <h2 id="heading-work-experience" className="cv-main-heading">
+            Work Experience
+            <span className="cv-main-heading-ko">· 분기 타임라인</span>
+          </h2>
         </div>
 
-        {isOwner && editorMode && (
+        {canEdit && (
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[var(--accent)] text-white hover:bg-[var(--accent-text)] cursor-pointer"
+            className="no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)] cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus size={12} aria-hidden="true" />
             프로젝트 추가
           </button>
         )}
       </div>
 
-      {/* Borderless Pill Filter Bar (NO outer rectangular card box) */}
-      {(availableQuarters.length > 0 || selectedSkill) && (
-        <div className="no-print flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onUpdateFilter('', selectedSkill)}
-            className="px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer"
-            style={{
-              backgroundColor: !selectedQuarter ? 'var(--bg-pill-active)' : 'var(--bg-pill)',
-              color: !selectedQuarter ? 'var(--text-pill-active)' : 'var(--text-secondary)',
-            }}
-          >
-            전체 분기
-          </button>
-
-          {availableQuarters.map((q) => {
-            const active = selectedQuarter === q;
-            return (
-              <button
-                key={q}
-                type="button"
-                onClick={() => onUpdateFilter(active ? '' : q, selectedSkill)}
-                className="px-3.5 py-1.5 rounded-full mono-scaled font-medium transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: active ? 'var(--bg-pill-active)' : 'var(--bg-pill)',
-                  color: active ? 'var(--text-pill-active)' : 'var(--text-secondary)',
-                }}
-              >
-                {formatQuarterDisplay(q)}
-              </button>
-            );
-          })}
-
-          {selectedSkill && (
+      <div className="cv-section-body">
+        {/* Filter Chips (web only — hidden in @media print) */}
+        {!readOnly && (availableQuarters.length > 0 || selectedSkill) && (
+          <div className="cv-filter-bar no-print" role="group" aria-label="경력 구간 필터">
             <button
               type="button"
-              onClick={() => onUpdateFilter(selectedQuarter, '')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#13294B] text-white cursor-pointer"
+              onClick={() => onUpdateFilter('', selectedSkill)}
+              className={`cv-filter-chip ${!selectedQuarter ? 'active' : ''}`}
             >
-              <span>SW: {selectedSkill}</span>
-              <X className="w-3 h-3" />
+              전체 보기
             </button>
-          )}
-        </div>
-      )}
 
-      {/* Timeline Groups */}
-      {timelineGroups.length === 0 ? (
-        editorMode || selectedQuarter || selectedSkill ? (
-          <div className="bg-white border border-[var(--border-color)] rounded-[10px] p-6 text-sm text-[var(--text-muted)]">
-            {selectedQuarter || selectedSkill
-              ? '선택한 필터 조건에 해당하는 프로젝트가 없습니다.'
-              : '등록된 프로젝트가 없습니다. 우측 상단 [+ 프로젝트 추가] 또는 히어로의 [HVAC 샘플 채우기]로 시작해 보세요.'}
+            {availableYears.length > 1 &&
+              availableYears.map((y) => {
+                const active = selectedQuarter === y;
+                return (
+                  <button
+                    key={`yr-${y}`}
+                    type="button"
+                    onClick={() => onUpdateFilter(active ? '' : y, selectedSkill)}
+                    className={`cv-filter-chip tabular-nums ${active ? 'active' : ''}`}
+                  >
+                    {y}
+                  </button>
+                );
+              })}
+
+            {availableQuarters.map((q) => {
+              const active = selectedQuarter === q;
+              return (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => onUpdateFilter(active ? '' : q, selectedSkill)}
+                  className={`cv-filter-chip tabular-nums ${active ? 'active' : ''}`}
+                >
+                  {formatQuarterDisplay(q)}
+                </button>
+              );
+            })}
+
+            {selectedSkill && (
+              <button
+                type="button"
+                onClick={() => onUpdateFilter(selectedQuarter, '')}
+                className="cv-filter-chip active inline-flex items-center gap-1"
+              >
+                <span>{selectedSkill}</span>
+                <X size={11} aria-hidden="true" />
+              </button>
+            )}
           </div>
-        ) : null
-      ) : (
-        <div className="space-y-9">
-          {timelineGroups.map((group, groupIdx) => {
-            const isLatest = groupIdx === 0;
-            return (
-              <div key={group.quarter} className="relative space-y-4">
-                {/* Circular Timeline Dot */}
-                <span
-                  aria-hidden="true"
-                  className={`absolute -left-[33px] sm:-left-[41px] top-1.5 w-3.5 h-3.5 rounded-full ${
-                    isLatest
-                      ? 'bg-[#2563EB] ring-4 ring-[#2563EB]/15'
-                      : 'bg-[#94A3B8]'
-                  }`}
-                />
+        )}
 
-                {/* Quarter Heading + Same-Quarter Milestone Badges */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="mono-scaled text-base font-bold text-[var(--text-primary)] tracking-tight">
-                    {formatQuarterDisplay(group.quarter)}
-                  </h3>
-                  {group.milestones.map((m) => (
+        {/* Empty message when filtered out or no items */}
+        {sortedProjects.length === 0 ? (
+          <p className="cv-body-text text-[var(--text-muted)]">
+            {canEdit
+              ? '등록된 프로젝트가 없습니다. 우측 상단 [프로젝트 추가] 버튼으로 경력을 추가해 보세요.'
+              : '등록된 공개 프로젝트가 없습니다.'}
+          </p>
+        ) : (
+          <>
+            {!readOnly && visibleCount === 0 && (
+              <p className="no-print cv-body-text text-[var(--text-muted)] mb-3">
+                선택한 필터 조건에 해당하는 프로젝트가 없습니다.
+              </p>
+            )}
+
+            {/* Vertical Timeline — ALL items remain in DOM; filtered items use .hidden-item so @media print restores all */}
+            <div className="cv-timeline">
+              {sortedProjects.map((project) => {
+                const isVisible = readOnly ? true : matchesFilter(project);
+                const review = reviews[project.id];
+                const photos = photosByProjectId[project.id] || [];
+                const linkedBlogs = blogsByProjectId[project.id] || [];
+                const isEditingInlineRev = inlineRevProjectId === project.id;
+
+                const showMilestones =
+                  Boolean(project.quarter) &&
+                  !shownMilestoneQuarters.has(project.quarter) &&
+                  (milestonesByQuarter[project.quarter]?.length || 0) > 0;
+                if (project.quarter && showMilestones) {
+                  shownMilestoneQuarters.add(project.quarter);
+                }
+                const quarterMilestones = showMilestones
+                  ? milestonesByQuarter[project.quarter] || []
+                  : [];
+
+                const summaryBullets = splitBulletLines(project.summary_public);
+                const impactBullets = splitBulletLines(project.impact_public);
+
+                return (
+                  <article
+                    key={project.id}
+                    className={`cv-timeline-item ${!isVisible ? 'hidden-item' : ''}`}
+                  >
                     <span
-                      key={m.id}
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#F0FDFA] text-[#0F766E] border border-[#0D9488]/30"
-                    >
-                      <Award className="w-3 h-3 shrink-0" />
-                      <span className="truncate max-w-[260px]">{m.label}</span>
-                    </span>
-                  ))}
-                </div>
+                      aria-hidden="true"
+                      className={`cv-timeline-dot ${
+                        project.status === 'active' ? 'cv-timeline-dot--active' : ''
+                      }`}
+                    />
 
-                {/* Project Cards */}
-                <div className="space-y-4">
-                  {group.projects.map((project) => {
-                    const review = reviews[project.id];
-                    const photos = photosByProjectId[project.id] || [];
-                    const linkedBlogs = blogsByProjectId[project.id] || [];
-                    const isEditingInlineRev = inlineRevProjectId === project.id;
+                    {/* Title + Period Row */}
+                    <div className="cv-item-head">
+                      <h3 className="cv-item-title">
+                        {project.title}
+                        {!project.is_public && canEdit && (
+                          <span className="no-print ml-1.5 inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-100 text-amber-800 align-middle">
+                            비공개
+                          </span>
+                        )}
+                      </h3>
+                      <span className="cv-item-period">
+                        {formatCvPeriod(project.quarter, project.status)}
+                      </span>
+                    </div>
 
-                    return (
-                      <article
-                        key={project.id}
-                        className="bg-white border border-[var(--border-color)] rounded-[10px] p-5 shadow-2xs transition-colors"
-                      >
-                        {/* Header Row */}
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    {/* Subtitle (Role) + Owner Controls */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="cv-item-sub">{project.role}</p>
+
+                      {canEdit && (
+                        <div className="no-print inline-flex items-center gap-1 mb-1">
+                          <button
+                            type="button"
+                            disabled={uploadingPhotoFor === project.id}
+                            onClick={() => triggerPhotoUpload(project)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border)] bg-white text-[10.5px] font-medium text-[var(--navy)] hover:border-[var(--navy)] cursor-pointer disabled:opacity-50"
+                            title="CFD · 설비 · 도면 사진 첨부"
+                          >
+                            <ImagePlus size={11} aria-hidden="true" />
+                            <span>{uploadingPhotoFor === project.id ? '업로드...' : '사진'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(project)}
+                            className="p-1 rounded border border-[var(--border)] bg-white text-[var(--text-muted)] hover:text-[var(--navy)] cursor-pointer"
+                            title="수정"
+                          >
+                            <Edit3 size={11} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!confirm('이 프로젝트와 첨부 사진·고과 기록을 삭제할까요?')) {
+                                return;
+                              }
+                              await onDeleteProject(
+                                project.id,
+                                photos.map((ph) => ph.id)
+                              );
+                            }}
+                            className="p-1 rounded border border-[var(--border)] bg-white text-red-600 hover:border-red-400 cursor-pointer"
+                            title="삭제"
+                          >
+                            <Trash2 size={11} aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bullets (Summary + Quantified Impact) */}
+                    {(summaryBullets.length > 0 || impactBullets.length > 0) && (
+                      <ul className="cv-bullet-list">
+                        {summaryBullets.map((line, idx) => (
+                          <li key={`sum-${idx}`}>{line}</li>
+                        ))}
+                        {impactBullets.map((line, idx) => (
+                          <li key={`imp-${idx}`}>
+                            <strong className="font-semibold text-[var(--navy)]">성과:</strong>{' '}
+                            {line}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {/* Same-quarter Milestone Badges */}
+                    {quarterMilestones.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {quarterMilestones.map((m) => (
+                          <span
+                            key={m.id}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--cream)] text-[var(--navy)] border border-[var(--gold)]/70"
+                          >
+                            <Award size={10} aria-hidden="true" />
+                            <span>{m.label}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Skill Tags (subtle inline metadata) */}
+                    {(project.skill_ids || []).length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {project.skill_ids.map((sid) => {
+                          const sk = skillById.get(sid);
+                          if (!sk) return null;
+                          const active =
+                            selectedSkill.toLowerCase() === sk.name.toLowerCase();
+                          if (readOnly) {
+                            return (
                               <span
-                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                                  project.status === 'active'
-                                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
-                                    : 'bg-[var(--bg-pill)] text-[var(--text-secondary)]'
-                                }`}
+                                key={sid}
+                                className="px-1.5 py-0.5 rounded text-[10.5px] bg-[#F2F4F7] text-[var(--text-muted)]"
                               >
-                                {project.status === 'active' ? '진행 중' : '완료'}
+                                {sk.name}
                               </span>
-                              {!project.is_public && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-amber-100 text-amber-800">
-                                  비공개
+                            );
+                          }
+                          return (
+                            <button
+                              key={sid}
+                              type="button"
+                              onClick={() =>
+                                onUpdateFilter(selectedQuarter, active ? '' : sk.name)
+                              }
+                              className={`px-1.5 py-0.5 rounded text-[10.5px] transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[var(--navy)] text-white font-semibold'
+                                  : 'bg-[#F2F4F7] text-[var(--text-muted)] hover:text-[var(--navy)] hover:bg-[#E5E9F0]'
+                              }`}
+                            >
+                              {sk.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Attached Photos Gallery */}
+                    {photos.length > 0 && (
+                      <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {photos.map((ph, idx) => (
+                          <div
+                            key={ph.id}
+                            className="group relative rounded overflow-hidden border border-[var(--border)] bg-slate-50"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onOpenLightbox(photos, idx)}
+                              className="block w-full text-left cursor-pointer"
+                            >
+                              <div className="relative aspect-[16/10] w-full overflow-hidden">
+                                <img
+                                  src={ph.data_url}
+                                  alt={ph.caption || project.title}
+                                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                                />
+                                <span
+                                  className="no-print absolute bottom-1 right-1 p-1 rounded bg-black/55 text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                                  aria-hidden="true"
+                                >
+                                  <ZoomIn size={12} />
                                 </span>
+                              </div>
+                              {ph.caption && (
+                                <p className="px-1.5 py-1 text-[10.5px] text-[var(--text-muted)] truncate bg-white">
+                                  {ph.caption}
+                                </p>
                               )}
-                              <span className="text-xs font-medium text-[var(--text-muted)]">
-                                {project.role}
-                              </span>
-                            </div>
+                            </button>
 
-                            <h4 className="heading-scaled-md font-bold text-[var(--text-primary)] leading-snug">
-                              {project.title}
-                            </h4>
-                          </div>
-
-                          {isOwner && editorMode && (
-                            <div className="no-print flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                disabled={uploadingPhotoFor === project.id}
-                                onClick={() => triggerPhotoUpload(project)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[var(--bg-pill)] text-[var(--accent-text)] hover:bg-[var(--accent)] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-                                title="CFD·설비·도면 사진 첨부"
-                              >
-                                <ImagePlus className="w-3.5 h-3.5" />
-                                {uploadingPhotoFor === project.id ? '업로드...' : '사진 첨부'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openEditModal(project)}
-                                className="p-1.5 rounded-md border border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent)] cursor-pointer"
-                                title="프로젝트 수정"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
+                            {canEdit && (
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  if (!confirm('이 프로젝트와 첨부 사진·고과 기록을 삭제할까요?'))
-                                    return;
-                                  await onDeleteProject(
-                                    project.id,
-                                    photos.map((ph) => ph.id)
-                                  );
+                                  if (!confirm('이 첨부 사진을 삭제할까요?')) return;
+                                  await onDeleteProjectPhoto(ph.id);
                                 }}
-                                className="p-1.5 rounded-md border border-[var(--border-color)] text-red-600 hover:border-red-400 cursor-pointer"
-                                title="프로젝트 삭제"
+                                title="사진 삭제"
+                                className="no-print absolute top-1 right-1 p-1 rounded-full bg-red-600/90 text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <X size={10} aria-hidden="true" />
                               </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Summary & Impact */}
-                        <p className="mt-3 text-[var(--text-secondary)] leading-relaxed">
-                          {project.summary_public}
-                        </p>
-                        {project.impact_public && (
-                          <div className="mt-3 px-3.5 py-2.5 rounded-lg bg-[var(--bg-page)] border-l-3 border-[var(--accent)] text-sm text-[var(--text-primary)] font-medium">
-                            {project.impact_public}
-                          </div>
-                        )}
-
-                        {/* Attached CFD / Facility / Drawing Photos Gallery */}
-                        {photos.length > 0 && (
-                          <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                            {photos.map((ph, idx) => (
-                              <div
-                                key={ph.id}
-                                className="group relative rounded-lg overflow-hidden border border-[var(--border-color)] bg-slate-50"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenLightbox(photos, idx)}
-                                  className="block w-full text-left cursor-pointer"
-                                >
-                                  <div className="relative aspect-[16/10] w-full overflow-hidden">
-                                    <img
-                                      src={ph.data_url}
-                                      alt={ph.caption || project.title}
-                                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
-                                    />
-                                    <span className="absolute bottom-1.5 right-1.5 p-1 rounded bg-black/55 text-white opacity-0 group-hover:opacity-100 transition-opacity">
-                                      <ZoomIn className="w-3.5 h-3.5" />
-                                    </span>
-                                  </div>
-                                  {ph.caption && (
-                                    <p className="px-2 py-1.5 text-[11px] text-[var(--text-muted)] truncate bg-white">
-                                      {ph.caption}
-                                    </p>
-                                  )}
-                                </button>
-
-                                {isOwner && editorMode && (
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      if (!confirm('이 첨부 사진을 삭제할까요?')) return;
-                                      await onDeleteProjectPhoto(ph.id);
-                                    }}
-                                    title="사진 삭제"
-                                    className="no-print absolute top-1.5 right-1.5 p-1 rounded-full bg-red-600/90 text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                                  >
-                                    <X className="w-3 h-3" />
-                                  </button>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Skill Tags */}
-                        {(project.skill_ids || []).length > 0 && (
-                          <div className="mt-4 flex flex-wrap gap-1.5">
-                            {project.skill_ids.map((sid) => {
-                              const sk = skillById.get(sid);
-                              if (!sk) return null;
-                              const active =
-                                selectedSkill.toLowerCase() === sk.name.toLowerCase();
-                              return (
-                                <button
-                                  key={sid}
-                                  type="button"
-                                  onClick={() =>
-                                    onUpdateFilter(selectedQuarter, active ? '' : sk.name)
-                                  }
-                                  className="px-2.5 py-0.5 rounded-full mono-scaled font-medium transition-colors cursor-pointer"
-                                  style={{
-                                    backgroundColor: active
-                                      ? 'var(--bg-pill-active)'
-                                      : 'var(--bg-pill)',
-                                    color: active
-                                      ? 'var(--text-pill-active)'
-                                      : 'var(--text-secondary)',
-                                  }}
-                                >
-                                  {sk.name}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {/* Linked Blog Posts */}
-                        {linkedBlogs.length > 0 && (
-                          <div className="mt-3.5 pt-3 border-t border-[var(--border-color)] flex flex-wrap items-center gap-2">
-                            <span className="mono-scaled text-[var(--text-muted)]">
-                              관련 기술 글:
-                            </span>
-                            {linkedBlogs.map((bp) => (
-                              <a
-                                key={bp.id}
-                                href={bp.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline"
-                              >
-                                <BookOpen className="w-3.5 h-3.5" />
-                                {bp.title}
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* CONFIDENTIAL REVIEW AREA (Owner + Editor/Review Mode ONLY — ZERO DOM for public visitors) */}
-                        {isOwner && editorMode && (
-                          <div
-                            className="no-print mt-4 rounded-r-lg p-4 border-l-4"
-                            style={{
-                              backgroundColor: 'var(--review-bg)',
-                              borderColor: 'var(--review-border)',
-                            }}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                              <span
-                                className="inline-flex items-center gap-1.5 text-xs font-bold"
-                                style={{ color: 'var(--review-text)' }}
-                              >
-                                <Lock className="w-3.5 h-3.5" />
-                                사내 고과 비공개 영역 (KPI · 기여도 · 내부 메모)
-                              </span>
-
-                              <div className="flex items-center gap-2">
-                                {review && !isEditingInlineRev && (
-                                  <span
-                                    className="mono-scaled font-bold tabular-nums"
-                                    style={{ color: 'var(--review-text)' }}
-                                  >
-                                    기여도 {review.contribution_pct}%
-                                  </span>
-                                )}
-                                {!isEditingInlineRev && (
-                                  <button
-                                    type="button"
-                                    onClick={() => startInlineReviewEdit(project.id)}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#0D9488]/40 text-[11px] font-bold text-[#0F766E] hover:bg-teal-50 cursor-pointer"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                    {review ? '고과 수정' : '고과 입력'}
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={onOpenReviewExport}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0D9488] text-[11px] font-bold text-white hover:bg-[#0F766E] cursor-pointer"
-                                >
-                                  <ClipboardList className="w-3 h-3" />
-                                  마크다운
-                                </button>
-                              </div>
-                            </div>
-
-                            {isEditingInlineRev ? (
-                              <div className="space-y-2.5 text-xs">
-                                <div className="grid sm:grid-cols-2 gap-2.5">
-                                  <div>
-                                    <label className="block font-bold text-[#0F766E] mb-1">
-                                      KPI 목표
-                                    </label>
-                                    <textarea
-                                      rows={2}
-                                      value={inlineRevForm.kpi_target}
-                                      onChange={(e) =>
-                                        setInlineRevForm((f) => ({
-                                          ...f,
-                                          kpi_target: e.target.value,
-                                        }))
-                                      }
-                                      className="w-full rounded border border-[#0D9488]/40 bg-white px-2.5 py-1.5 text-xs"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block font-bold text-[#0F766E] mb-1">
-                                      KPI 달성 실적
-                                    </label>
-                                    <textarea
-                                      rows={2}
-                                      value={inlineRevForm.kpi_actual}
-                                      onChange={(e) =>
-                                        setInlineRevForm((f) => ({
-                                          ...f,
-                                          kpi_actual: e.target.value,
-                                        }))
-                                      }
-                                      className="w-full rounded border border-[#0D9488]/40 bg-white px-2.5 py-1.5 text-xs"
-                                    />
-                                  </div>
-                                </div>
-                                <div>
-                                  <label className="block font-bold text-[#0F766E] mb-1">
-                                    기여도: {inlineRevForm.contribution_pct}%
-                                  </label>
-                                  <input
-                                    type="range"
-                                    min={0}
-                                    max={100}
-                                    step={5}
-                                    value={inlineRevForm.contribution_pct}
-                                    onChange={(e) =>
-                                      setInlineRevForm((f) => ({
-                                        ...f,
-                                        contribution_pct: Number(e.target.value),
-                                      }))
-                                    }
-                                    className="w-full accent-[#0D9488]"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block font-bold text-[#0F766E] mb-1">
-                                    장애 대응 / 기술 난제 해결
-                                  </label>
-                                  <textarea
-                                    rows={2}
-                                    value={inlineRevForm.troubleshooting}
-                                    onChange={(e) =>
-                                      setInlineRevForm((f) => ({
-                                        ...f,
-                                        troubleshooting: e.target.value,
-                                      }))
-                                    }
-                                    className="w-full rounded border border-[#0D9488]/40 bg-white px-2.5 py-1.5 text-xs"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block font-bold text-[#0F766E] mb-1">
-                                    고과 · 내부 메모
-                                  </label>
-                                  <textarea
-                                    rows={2}
-                                    value={inlineRevForm.manager_note}
-                                    onChange={(e) =>
-                                      setInlineRevForm((f) => ({
-                                        ...f,
-                                        manager_note: e.target.value,
-                                      }))
-                                    }
-                                    className="w-full rounded border border-[#0D9488]/40 bg-white px-2.5 py-1.5 text-xs"
-                                  />
-                                </div>
-                                <div className="flex justify-end gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setInlineRevProjectId(null)}
-                                    className="px-3 py-1.5 rounded bg-white border border-[var(--border-color)] text-[var(--text-secondary)] cursor-pointer"
-                                  >
-                                    취소
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={saving}
-                                    onClick={() => handleSaveInlineReview(project.id)}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#0D9488] text-white font-bold cursor-pointer"
-                                  >
-                                    <Check className="w-3.5 h-3.5" />
-                                    고과 저장
-                                  </button>
-                                </div>
-                              </div>
-                            ) : !review ? (
-                              <p className="text-xs text-[var(--text-muted)]">
-                                아직 등록된 고과 KPI가 없습니다. 우측 상단 <strong>고과 입력</strong> 버튼으로 바로 작성할 수 있습니다.
-                              </p>
-                            ) : (
-                              <div className="space-y-2.5 text-xs text-[var(--text-secondary)]">
-                                <div className="w-full h-1.5 rounded-full bg-teal-200/70 overflow-hidden">
-                                  <div
-                                    className="h-full bg-[#0D9488]"
-                                    style={{ width: `${review.contribution_pct}%` }}
-                                  />
-                                </div>
-                                <div className="grid sm:grid-cols-2 gap-3">
-                                  <div>
-                                    <p className="font-bold text-[#0F766E] mb-0.5">KPI 목표</p>
-                                    <p className="leading-relaxed">{review.kpi_target || '-'}</p>
-                                  </div>
-                                  <div>
-                                    <p className="font-bold text-[#0F766E] mb-0.5">KPI 달성 실적</p>
-                                    <p className="leading-relaxed font-semibold text-[var(--text-primary)]">
-                                      {review.kpi_actual || '-'}
-                                    </p>
-                                  </div>
-                                </div>
-                                {review.troubleshooting && (
-                                  <div>
-                                    <p className="font-bold text-[#0F766E] mb-0.5">
-                                      장애 대응 / 기술 난제 해결
-                                    </p>
-                                    <p className="leading-relaxed">{review.troubleshooting}</p>
-                                  </div>
-                                )}
-                                {review.manager_note && (
-                                  <div>
-                                    <p className="font-bold text-[#0F766E] mb-0.5">
-                                      고과 · 협업 메모
-                                    </p>
-                                    <p className="leading-relaxed">{review.manager_note}</p>
-                                  </div>
-                                )}
-                              </div>
                             )}
                           </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Linked Blog Posts */}
+                    {linkedBlogs.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                        {linkedBlogs.map((bp) => (
+                          <a
+                            key={bp.id}
+                            href={bp.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[var(--navy)] hover:underline"
+                          >
+                            <BookOpen size={11} aria-hidden="true" />
+                            <span>{bp.title}</span>
+                            <ExternalLink size={10} aria-hidden="true" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Owner-Only Confidential Review Area (never rendered for public visitors, never printed) */}
+                    {canEdit && (
+                      <div className="no-print mt-2.5 rounded-r border-l-3 border-[var(--navy)] bg-[#F3F6FA] p-3 text-[11.5px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[var(--navy)]">
+                            <Lock size={11} aria-hidden="true" />
+                            비공개 고과 KPI · 내부 메모
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {review && !isEditingInlineRev && (
+                              <span className="font-mono font-bold text-[var(--navy)] tabular-nums">
+                                기여도 {review.contribution_pct}%
+                              </span>
+                            )}
+                            {!isEditingInlineRev && (
+                              <button
+                                type="button"
+                                onClick={() => startInlineReviewEdit(project.id)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[var(--border)] text-[10.5px] font-medium text-[var(--navy)] hover:border-[var(--navy)] cursor-pointer"
+                              >
+                                <Edit3 size={10} aria-hidden="true" />
+                                {review ? '수정' : '입력'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={onOpenReviewExport}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--navy)] text-[10.5px] font-medium text-white cursor-pointer"
+                            >
+                              <ClipboardList size={10} aria-hidden="true" />
+                              마크다운
+                            </button>
+                          </div>
+                        </div>
+
+                        {isEditingInlineRev ? (
+                          <div className="space-y-2 mt-2">
+                            <div className="grid sm:grid-cols-2 gap-2">
+                              <div>
+                                <label className="block font-semibold text-[var(--navy)] mb-0.5">
+                                  KPI 목표
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={inlineRevForm.kpi_target}
+                                  onChange={(e) =>
+                                    setInlineRevForm((f) => ({ ...f, kpi_target: e.target.value }))
+                                  }
+                                  className="w-full rounded border border-[var(--border)] bg-white px-2 py-1 text-[11.5px]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-semibold text-[var(--navy)] mb-0.5">
+                                  KPI 실적
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={inlineRevForm.kpi_actual}
+                                  onChange={(e) =>
+                                    setInlineRevForm((f) => ({ ...f, kpi_actual: e.target.value }))
+                                  }
+                                  className="w-full rounded border border-[var(--border)] bg-white px-2 py-1 text-[11.5px]"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-[var(--navy)] mb-0.5">
+                                기여도: {inlineRevForm.contribution_pct}%
+                              </label>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={inlineRevForm.contribution_pct}
+                                onChange={(e) =>
+                                  setInlineRevForm((f) => ({
+                                    ...f,
+                                    contribution_pct: Number(e.target.value),
+                                  }))
+                                }
+                                className="w-full accent-[#1B3459]"
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              placeholder="장애 대응 / 기술 난제 해결"
+                              value={inlineRevForm.troubleshooting}
+                              onChange={(e) =>
+                                setInlineRevForm((f) => ({
+                                  ...f,
+                                  troubleshooting: e.target.value,
+                                }))
+                              }
+                              className="w-full rounded border border-[var(--border)] bg-white px-2 py-1 text-[11.5px]"
+                            />
+                            <textarea
+                              rows={2}
+                              placeholder="고과 · 내부 메모"
+                              value={inlineRevForm.manager_note}
+                              onChange={(e) =>
+                                setInlineRevForm((f) => ({ ...f, manager_note: e.target.value }))
+                              }
+                              className="w-full rounded border border-[var(--border)] bg-white px-2 py-1 text-[11.5px]"
+                            />
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setInlineRevProjectId(null)}
+                                className="px-2.5 py-1 rounded bg-white border border-[var(--border)] text-[var(--text-muted)] cursor-pointer"
+                              >
+                                취소
+                              </button>
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => handleSaveInlineReview(project.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--navy)] text-white font-semibold cursor-pointer"
+                              >
+                                <Check size={11} aria-hidden="true" />
+                                저장
+                              </button>
+                            </div>
+                          </div>
+                        ) : review ? (
+                          <div className="space-y-1 text-[var(--text-main)]">
+                            <p>
+                              <strong className="text-[var(--navy)]">목표:</strong>{' '}
+                              {review.kpi_target || '-'}
+                            </p>
+                            <p>
+                              <strong className="text-[var(--navy)]">실적:</strong>{' '}
+                              {review.kpi_actual || '-'}
+                            </p>
+                            {review.troubleshooting && (
+                              <p>
+                                <strong className="text-[var(--navy)]">난제 해결:</strong>{' '}
+                                {review.troubleshooting}
+                              </p>
+                            )}
+                            {review.manager_note && (
+                              <p className="text-[var(--text-muted)]">
+                                <strong className="text-[var(--navy)]">메모:</strong>{' '}
+                                {review.manager_note}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-[var(--text-muted)]">
+                            등록된 비공개 KPI가 없습니다.
+                          </p>
                         )}
-                      </article>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
 
       {/* Project + Confidential Review Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
+      {modalOpen && canEdit && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmitModal}
-            className="w-full max-w-2xl bg-white rounded-[12px] border border-[var(--border-color)] p-6 space-y-4 shadow-xl text-xs my-8"
+            className="w-full max-w-2xl bg-white rounded-[10px] border border-[var(--border)] p-6 space-y-4 shadow-xl text-xs my-8"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
-              <h3 className="text-base font-bold text-[var(--text-primary)]">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
+              <h3 className="text-base font-bold text-[var(--navy)]">
                 {editingId ? '프로젝트 · 고과 수정' : '새 프로젝트 · 고과 추가'}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="p-1 text-[var(--text-muted)] hover:text-[var(--navy)] cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 rounded-lg overflow-hidden border border-[var(--border-color)]">
+            <div className="grid grid-cols-2 rounded-lg overflow-hidden border border-[var(--border)]">
               <button
                 type="button"
                 onClick={() => setModalTab('public')}
                 className={`py-2 font-bold cursor-pointer ${
                   modalTab === 'public'
-                    ? 'bg-[#13294B] text-white'
-                    : 'bg-[var(--bg-page)] text-[var(--text-secondary)]'
+                    ? 'bg-[var(--navy)] text-white'
+                    : 'bg-[#F3F5F8] text-[var(--text-muted)]'
                 }`}
               >
                 대외 공개 CV 정보
@@ -910,8 +918,8 @@ export function TimelineSection({
                 onClick={() => setModalTab('review')}
                 className={`py-2 font-bold cursor-pointer ${
                   modalTab === 'review'
-                    ? 'bg-[#0D9488] text-white'
-                    : 'bg-[#F0FDFA] text-[#0F766E]'
+                    ? 'bg-[var(--navy-dark)] text-white'
+                    : 'bg-[var(--cream)] text-[var(--navy)]'
                 }`}
               >
                 사내 고과 비공개 KPI
@@ -921,7 +929,7 @@ export function TimelineSection({
             {modalTab === 'public' ? (
               <div className="space-y-3">
                 <div>
-                  <label className="block font-bold mb-1 text-[var(--text-secondary)]">
+                  <label className="block font-semibold mb-1 text-[var(--text-main)]">
                     프로젝트명 *
                   </label>
                   <input
@@ -929,12 +937,12 @@ export function TimelineSection({
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="예: 고밀도 AI 데이터센터 하이브리드 공랭·수랭 열관리 최적화"
-                    className="w-full border border-[var(--border-color)] rounded-md px-3 py-2 text-sm"
+                    className="w-full border border-[var(--border)] rounded-md px-3 py-2 text-sm"
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-bold mb-1 text-[var(--text-secondary)]">
+                    <label className="block font-semibold mb-1 text-[var(--text-main)]">
                       분기 (YYYY-Q#) *
                     </label>
                     <input
@@ -942,47 +950,47 @@ export function TimelineSection({
                       value={quarter}
                       onChange={(e) => setQuarter(e.target.value)}
                       placeholder="2026-Q4"
-                      className="w-full border border-[var(--border-color)] rounded-md px-3 py-2 font-mono text-sm"
+                      className="w-full border border-[var(--border)] rounded-md px-3 py-2 font-mono text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block font-bold mb-1 text-[var(--text-secondary)]">
+                    <label className="block font-semibold mb-1 text-[var(--text-main)]">
                       상태
                     </label>
                     <select
                       value={status}
                       onChange={(e) => setStatus(e.target.value as ProjectStatus)}
-                      className="w-full border border-[var(--border-color)] rounded-md px-2.5 py-2 bg-white text-sm"
+                      className="w-full border border-[var(--border)] rounded-md px-2.5 py-2 bg-white text-sm"
                     >
-                      <option value="active">진행 중</option>
+                      <option value="active">진행 중 (현재)</option>
                       <option value="done">완료</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block font-bold mb-1 text-[var(--text-secondary)]">
+                    <label className="block font-semibold mb-1 text-[var(--text-main)]">
                       담당 역할
                     </label>
                     <input
                       value={role}
                       onChange={(e) => setRole(e.target.value)}
                       placeholder="리드 HVAC 엔지니어"
-                      className="w-full border border-[var(--border-color)] rounded-md px-3 py-2 text-sm"
+                      className="w-full border border-[var(--border)] rounded-md px-3 py-2 text-sm"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block font-bold mb-1 text-[var(--text-secondary)]">
-                    프로젝트 공개 요약
+                  <label className="block font-semibold mb-1 text-[var(--text-main)]">
+                    프로젝트 공개 요약 (줄바꿈 시 불릿 분리)
                   </label>
                   <textarea
                     rows={3}
                     value={summary}
                     onChange={(e) => setSummary(e.target.value)}
-                    className="w-full border border-[var(--border-color)] rounded-md px-3 py-2 text-sm"
+                    className="w-full border border-[var(--border)] rounded-md px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1 text-[var(--text-secondary)]">
+                  <label className="block font-semibold mb-1 text-[var(--text-main)]">
                     핵심 정량 성과 (Impact)
                   </label>
                   <textarea
@@ -990,11 +998,11 @@ export function TimelineSection({
                     value={impact}
                     onChange={(e) => setImpact(e.target.value)}
                     placeholder="예: 핫스팟 온도 6.4℃ 저감, PUE 1.38 → 1.24 개선"
-                    className="w-full border border-[var(--border-color)] rounded-md px-3 py-2 text-sm"
+                    className="w-full border border-[var(--border)] rounded-md px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1.5 text-[var(--text-secondary)]">
+                  <label className="block font-semibold mb-1.5 text-[var(--text-main)]">
                     활용 SW · 기술 태그
                   </label>
                   <div className="flex flex-wrap gap-1.5">
@@ -1009,10 +1017,10 @@ export function TimelineSection({
                               active ? prev.filter((id) => id !== sk.id) : [...prev, sk.id]
                             )
                           }
-                          className={`px-2.5 py-1 rounded-full font-mono text-[11px] cursor-pointer transition-colors ${
+                          className={`px-2.5 py-1 rounded-full text-[11px] cursor-pointer transition-colors border ${
                             active
-                              ? 'bg-[var(--accent)] text-white'
-                              : 'bg-[var(--bg-pill)] text-[var(--text-secondary)]'
+                              ? 'bg-[var(--navy)] border-[var(--navy)] text-white'
+                              : 'bg-white border-[var(--border)] text-[var(--text-muted)]'
                           }`}
                         >
                           {sk.name}
@@ -1021,7 +1029,7 @@ export function TimelineSection({
                     })}
                   </div>
                 </div>
-                <label className="inline-flex items-center gap-2 cursor-pointer text-[var(--text-secondary)]">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-[var(--text-main)]">
                   <input
                     type="checkbox"
                     checked={isPublic}
@@ -1031,27 +1039,29 @@ export function TimelineSection({
                 </label>
               </div>
             ) : (
-              <div className="space-y-3 bg-[#F0FDFA] border border-[#0D9488]/30 rounded-lg p-4">
+              <div className="space-y-3 bg-[#F3F6FA] border border-[var(--border)] rounded-lg p-4">
                 <div>
-                  <label className="block font-bold text-[#0F766E] mb-1">KPI 목표</label>
+                  <label className="block font-semibold text-[var(--navy)] mb-1">KPI 목표</label>
                   <textarea
                     rows={2}
                     value={kpiTarget}
                     onChange={(e) => setKpiTarget(e.target.value)}
-                    className="w-full border border-[var(--border-color)] rounded-md bg-white px-3 py-2 text-sm"
+                    className="w-full border border-[var(--border)] rounded-md bg-white px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-[#0F766E] mb-1">KPI 달성 실적</label>
+                  <label className="block font-semibold text-[var(--navy)] mb-1">
+                    KPI 달성 실적
+                  </label>
                   <textarea
                     rows={2}
                     value={kpiActual}
                     onChange={(e) => setKpiActual(e.target.value)}
-                    className="w-full border border-[var(--border-color)] rounded-md bg-white px-3 py-2 text-sm"
+                    className="w-full border border-[var(--border)] rounded-md bg-white px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-[#0F766E] mb-1">
+                  <label className="block font-semibold text-[var(--navy)] mb-1">
                     본인 기여도: {contribution}%
                   </label>
                   <input
@@ -1061,48 +1071,48 @@ export function TimelineSection({
                     step={5}
                     value={contribution}
                     onChange={(e) => setContribution(Number(e.target.value))}
-                    className="w-full accent-[#0D9488]"
+                    className="w-full accent-[#1B3459]"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-[#0F766E] mb-1">
+                  <label className="block font-semibold text-[var(--navy)] mb-1">
                     장애 대응 / 기술적 난제 해결
                   </label>
                   <textarea
                     rows={2}
                     value={troubleshooting}
                     onChange={(e) => setTroubleshooting(e.target.value)}
-                    className="w-full border border-[var(--border-color)] rounded-md bg-white px-3 py-2 text-sm"
+                    className="w-full border border-[var(--border)] rounded-md bg-white px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-[#0F766E] mb-1">
+                  <label className="block font-semibold text-[var(--navy)] mb-1">
                     고과 · 내부 메모
                   </label>
                   <textarea
                     rows={2}
                     value={managerNote}
                     onChange={(e) => setManagerNote(e.target.value)}
-                    className="w-full border border-[var(--border-color)] rounded-md bg-white px-3 py-2 text-sm"
+                    className="w-full border border-[var(--border)] rounded-md bg-white px-3 py-2 text-sm"
                   />
                 </div>
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-color)]">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="px-4 py-2 rounded-md border border-[var(--border-color)] text-[var(--text-secondary)] font-medium cursor-pointer"
+                className="px-4 py-2 rounded-md border border-[var(--border)] text-[var(--text-muted)] font-medium cursor-pointer"
               >
                 취소
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[var(--accent)] text-white font-bold cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[var(--navy)] text-white font-semibold cursor-pointer disabled:opacity-50"
               >
-                <Check className="w-3.5 h-3.5" />
+                <Check size={14} aria-hidden="true" />
                 저장
               </button>
             </div>

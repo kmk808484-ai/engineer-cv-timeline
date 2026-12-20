@@ -31,11 +31,11 @@ export const MONO_FONT_OPTIONS: { key: MonoFontKey; label: string; css: string }
 ];
 
 export const SIDEBAR_COLOR_PRESETS: { name: string; rgb: ThemeRgb }[] = [
-  { name: '딥 슬레이트 틸 (기본)', rgb: { r: 43, g: 81, b: 78 } },
-  { name: '딥 엔지니어 네이비', rgb: { r: 19, g: 41, b: 75 } },
+  { name: '클래식 네이비 (기본)', rgb: { r: 27, g: 52, b: 89 } },
+  { name: '딥 네이비', rgb: { r: 19, g: 37, b: 65 } },
+  { name: '딥 슬레이트 틸', rgb: { r: 43, g: 81, b: 78 } },
   { name: '차콜 슬레이트', rgb: { r: 30, g: 41, b: 59 } },
-  { name: '인디고 스틸', rgb: { r: 42, g: 58, b: 98 } },
-  { name: '라이트 블루프린트', rgb: { r: 226, g: 236, b: 247 } },
+  { name: '라이트 크림', rgb: { r: 245, g: 242, b: 235 } },
 ];
 
 export function computeRelativeLuminance(rgb: ThemeRgb): number {

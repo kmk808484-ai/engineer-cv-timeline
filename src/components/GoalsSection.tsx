@@ -122,126 +122,96 @@ export function GoalsSection({
   };
 
   return (
-    <section id="section-goals" className="relative scroll-mt-24">
-      {/* Hollow blue circle on timeline axis */}
-      <span
-        aria-hidden="true"
-        className="absolute -left-[33px] sm:-left-[41px] top-1.5 w-3.5 h-3.5 rounded-full bg-white border-2 border-[#2563EB]"
-      />
-
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <h2 className="heading-scaled-md font-bold text-[var(--text-primary)]">
-            Next · 예정 목표 로드맵
-          </h2>
-          <span className="px-2 py-0.5 rounded-full mono-scaled font-medium bg-[var(--bg-pill)] text-[var(--accent-text)] tabular-nums">
-            {activeGoals.length}
-          </span>
-        </div>
+    <div id="section-goals" className="mt-3 pt-2.5 border-t border-dashed border-[var(--border)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <p className="text-[11.5px] font-semibold text-[var(--navy)]">
+          향후 목표 로드맵 ({activeGoals.length})
+        </p>
 
         {isOwner && editorMode && (
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-[var(--accent)] text-white hover:bg-[var(--accent-text)] cursor-pointer"
+            className="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)] cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus size={11} aria-hidden="true" />
             목표 추가
           </button>
         )}
       </div>
 
-      {/* Standard clean white card (rounded-[10px]), NO purple dashed border */}
       {activeGoals.length === 0 ? (
-        <div className="bg-white border border-[var(--border-color)] rounded-[10px] p-5 text-xs text-[var(--text-muted)]">
-          등록된 예정 목표가 없습니다. 우측 상단 <strong>+ 목표 추가</strong>를 눌러 로드맵을 등록해 보세요.
-        </div>
+        <p className="text-[12px] text-[var(--text-muted)]">
+          등록된 예정 목표가 없습니다.
+        </p>
       ) : (
-        <div className="space-y-2.5">
+        <ul className="cv-bullet-list">
           {activeGoals.map((goal) => (
-            <article
-              key={goal.id}
-              className="bg-white border border-[var(--border-color)] hover:bg-[var(--bg-surface-hover)] rounded-[10px] px-4 py-3.5 transition-colors"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-                    <span className="mono-scaled font-semibold px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)]">
-                      {formatQuarterDisplay(goal.target_quarter)}
+            <li key={goal.id}>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="min-w-0">
+                  <strong className="font-semibold text-[var(--text-main)]">{goal.title}</strong>
+                  <span className="text-[var(--text-muted)] text-[11.5px]">
+                    {' '}
+                    · {GOAL_CATEGORY_LABELS[goal.category]} ({GOAL_STATUS_LABELS[goal.status]})
+                  </span>
+                  {!goal.is_public && isOwner && editorMode && (
+                    <span className="no-print ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-100 text-amber-800">
+                      비공개
                     </span>
-                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--bg-pill)] text-[var(--text-secondary)]">
-                      {GOAL_CATEGORY_LABELS[goal.category]}
-                    </span>
-                    <span
-                      className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                        goal.status === 'in_progress'
-                          ? 'bg-[#F0FDFA] text-[#0F766E]'
-                          : goal.status === 'achieved'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-slate-100 text-[var(--text-muted)]'
-                      }`}
-                    >
-                      {GOAL_STATUS_LABELS[goal.status]}
-                    </span>
-                    {!goal.is_public && (
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                        비공개
-                      </span>
-                    )}
-                    {goal.promoted_ref_id && (
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-teal-50 text-[#0F766E]">
-                        아카이브 이관 완료
-                      </span>
-                    )}
-                  </div>
-                  <p className="font-bold text-[var(--text-primary)] leading-snug">
-                    {goal.title}
-                  </p>
-                  {goal.note && (
-                    <p className="mt-1 text-xs text-[var(--text-muted)] leading-relaxed">
-                      {goal.note}
-                    </p>
                   )}
-                </div>
-
-                {isOwner && editorMode && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {!goal.promoted_ref_id && (
-                      <button
-                        type="button"
-                        disabled={promotingId === goal.id}
-                        onClick={() => handlePromote(goal)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-[#0D9488] text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer"
-                      >
-                        <Sparkles className="w-3 h-3" />
-                        {promotingId === goal.id ? '이관 중...' : '달성 · 아카이브 이관'}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openEdit(goal)}
-                      className="p-1.5 rounded-md border border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent)] cursor-pointer"
-                      title="수정"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!confirm('이 예정 목표를 삭제할까요?')) return;
-                        await onDeleteGoal(goal.id);
-                      }}
-                      className="p-1.5 rounded-md border border-[var(--border-color)] text-red-600 hover:border-red-400 cursor-pointer"
-                      title="삭제"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
+                  {goal.promoted_ref_id && isOwner && editorMode && (
+                    <span className="no-print ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--cream)] text-[var(--navy)]">
+                      이관 완료
+                    </span>
+                  )}
+                </span>
+                <span className="text-[11.5px] font-medium text-[var(--text-muted)] tabular-nums shrink-0">
+                  {formatQuarterDisplay(goal.target_quarter)}
+                </span>
               </div>
-            </article>
+              {goal.note && (
+                <p className="text-[11.8px] text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                  {goal.note}
+                </p>
+              )}
+              {isOwner && editorMode && (
+                <div className="no-print mt-1 flex flex-wrap items-center gap-1.5">
+                  {!goal.promoted_ref_id && (
+                    <button
+                      type="button"
+                      disabled={promotingId === goal.id}
+                      onClick={() => handlePromote(goal)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--navy)] text-[10.5px] font-semibold text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      <Sparkles size={10} aria-hidden="true" />
+                      {promotingId === goal.id ? '이관 중...' : '달성 · 아카이브 이관'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openEdit(goal)}
+                    className="p-0.5 rounded border border-[var(--border)] bg-white text-[var(--text-muted)] hover:text-[var(--navy)] cursor-pointer"
+                    title="수정"
+                  >
+                    <Edit3 size={11} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!confirm('이 예정 목표를 삭제할까요?')) return;
+                      await onDeleteGoal(goal.id);
+                    }}
+                    className="p-0.5 rounded border border-[var(--border)] bg-white text-red-600 hover:border-red-400 cursor-pointer"
+                    title="삭제"
+                  >
+                    <Trash2 size={11} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
       {/* Goal Add/Edit Modal */}
@@ -366,6 +336,6 @@ export function GoalsSection({
           </form>
         </div>
       )}
-    </section>
+    </div>
   );
 }
