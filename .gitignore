@@ -1,0 +1,27 @@
+node_modules/
+.next/
+.env
+.env.*
+out/
+*.log
+*.tsbuildinfo
+.DS_Store
+
+# Home directory dotfiles
+.android/
+.gradle/
+.gemini/
+.cache/
+.config/
+.local/
+.npm/
+.bun/
+.ssh/
+.bashrc
+.bash_logout
+.bash_history
+.profile
+.gitconfig
+.wget-hsts
+.python_history
+upload/

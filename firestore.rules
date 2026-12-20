@@ -1,0 +1,281 @@
+rules_version = '2';
+
+// Assumed Data Model (per firebase-blueprint.json & cv_c specification):
+// - /profile/main: { name: string<=100, role: string<=120, bio: string<=500, email: email<=120|'', github_url: url<=300|'', blog_url: url<=300|'', location: string<=100, updated_at: string<=40 }
+// - /projects/{projectId}: { title: string<=200, quarter: YYYY-Q[1-4], status: 'active'|'done', summary_public: string<=2000, impact_public: string<=2000, role: string<=120, skill_ids: unique list<=30, is_public: bool, created_at: string<=40 (immutable), updated_at: string<=40 }
+// - /project_reviews/{projectId}: { project_id: string==projectId<=100, kpi_target: string<=1000, kpi_actual: string<=1000, contribution_pct: number 0..100, troubleshooting: string<=3000, manager_note: string<=2000, updated_at: string<=40 }
+// - /skills/{skillId}: { category: 'SW'|'언어'|'프레임워크'|'툴', name: string<=80, level: number 1..4, last_used_quarter: YYYY-Q[1-4], updated_at: string<=40 }
+// - /publications_patents/{itemId}: { type: 'paper'|'patent', title: string<=300, venue_or_number: string<=200, status: 'submitted'|'pending'|'registered', author_role: string<=100, url: url<=500|'', published_at: YYYY-MM-DD, is_public: bool, updated_at: string<=40 }
+// - /credentials/{credentialId}: { type: 'cert'|'english', name: string<=160, issuer: string<=160, score_or_grade: string<=80, acquired_at: YYYY-MM-DD, expires_at: YYYY-MM-DD|'', cert_no: string<=100, is_public: bool, updated_at: string<=40 }
+// - /goals/{goalId}: { category: 'paper'|'patent'|'cert'|'english'|'project', title: string<=240, target_quarter: YYYY-Q[1-4], status: 'planned'|'in_progress'|'achieved', promoted_ref_id: string<=120, promoted_collection: string<=60, is_public: bool, updated_at: string<=40 }
+// - /blog_posts/{postId}: { title: string<=240, url: http(s) url<=500, platform: string<=80, published_at: YYYY-MM-DD, tags: list<=15, summary: string<=1000, project_id: string<=100, updated_at: string<=40 }
+//
+// Access Matrix (Single-Owner Public CV + Confidential Review Mode):
+// - /profile/{profileId}: get: public (profileId == 'main' only) or Admin; list: Admin only; create/update/delete: Admin only (profileId == 'main').
+// - /projects/{projectId}: get/list: resource.data.is_public == true or Admin (matches client where('is_public', '==', true)); create/update/delete: Admin only (created_at immutable on update).
+// - /project_reviews/{projectId}: get/list/create/update/delete: Admin ONLY (zero access for unauthenticated/non-admin users; project_id == projectId).
+// - /skills/{skillId}: get/list: public (explicitly requested public CV technical catalog); create/update/delete: Admin only.
+// - /publications_patents/{itemId}: get/list: resource.data.is_public == true or Admin (hides confidential internal inventions); create/update/delete: Admin only.
+// - /credentials/{credentialId}: get/list: resource.data.is_public == true or Admin; create/update/delete: Admin only.
+// - /goals/{goalId}: get/list: resource.data.is_public == true or Admin; create/update/delete: Admin only.
+// - /blog_posts/{postId}: get/list: public (explicitly requested public external blog links); create/update/delete: Admin only.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'kmk3467@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidQuarter(val) {
+      return val is string && val.size() == 7 && val.matches("^[0-9]{4}-Q[1-4]$");
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$");
+    }
+
+    function isOptionalDateStr(val) {
+      return val is string && (val == '' || isValidDateStr(val));
+    }
+
+    function isValidUrl(url, maxLen) {
+      return url is string
+        && url.size() > 0
+        && url.size() <= maxLen
+        && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isOptionalUrl(url, maxLen) {
+      return url is string && (url == '' || isValidUrl(url, maxLen));
+    }
+
+    function isOptionalEmail(email) {
+      return email is string
+        && (email == ''
+          || (email.size() <= 120
+            && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$")));
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll([
+          'name', 'role', 'bio', 'email', 'github_url', 'blog_url', 'location', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'name', 'role', 'bio', 'email', 'github_url', 'blog_url', 'location', 'updated_at'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 120
+        && data.bio is string && data.bio.size() <= 500
+        && isOptionalEmail(data.email)
+        && isOptionalUrl(data.github_url, 300)
+        && isOptionalUrl(data.blog_url, 300)
+        && data.location is string && data.location.size() <= 100
+        && data.updated_at is string && data.updated_at.size() <= 40;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'title', 'quarter', 'status', 'summary_public', 'impact_public',
+          'role', 'skill_ids', 'is_public', 'created_at', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'title', 'quarter', 'status', 'summary_public', 'impact_public',
+          'role', 'skill_ids', 'is_public', 'created_at', 'updated_at'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isValidQuarter(data.quarter)
+        && data.status in ['active', 'done']
+        && data.summary_public is string && data.summary_public.size() <= 2000
+        && data.impact_public is string && data.impact_public.size() <= 2000
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 120
+        && data.skill_ids is list && data.skill_ids.size() <= 30
+        && data.skill_ids.toSet().size() == data.skill_ids.size()
+        && data.is_public is bool
+        && data.created_at is string && data.created_at.size() >= 1 && data.created_at.size() <= 40
+        && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
+    }
+
+    function isValidProjectReview(data, projectId) {
+      return data.keys().hasAll([
+          'project_id', 'kpi_target', 'kpi_actual', 'contribution_pct',
+          'troubleshooting', 'manager_note', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'project_id', 'kpi_target', 'kpi_actual', 'contribution_pct',
+          'troubleshooting', 'manager_note', 'updated_at'
+        ])
+        && data.project_id is string
+        && data.project_id == projectId
+        && data.project_id.size() >= 1 && data.project_id.size() <= 100
+        && data.kpi_target is string && data.kpi_target.size() <= 1000
+        && data.kpi_actual is string && data.kpi_actual.size() <= 1000
+        && data.contribution_pct is number
+        && data.contribution_pct >= 0 && data.contribution_pct <= 100
+        && data.troubleshooting is string && data.troubleshooting.size() <= 3000
+        && data.manager_note is string && data.manager_note.size() <= 2000
+        && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
+    }
+
+    function isValidSkill(data) {
+      return data.keys().hasAll([
+          'category', 'name', 'level', 'last_used_quarter', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'category', 'name', 'level', 'last_used_quarter', 'updated_at'
+        ])
+        && data.category in ['SW', '언어', '프레임워크', '툴']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.level is number && data.level >= 1 && data.level <= 4
+        && isValidQuarter(data.last_used_quarter)
+        && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
+    }
+
+    function isValidPublicationPatent(data) {
+      return data.keys().hasAll([
+          'type', 'title', 'venue_or_number', 'status', 'author_role',
+          'url', 'published_at', 'is_public', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'type', 'title', 'venue_or_number', 'status', 'author_role',
+          'url', 'published_at', 'is_public', 'updated_at'
+        ])
+        && data.type in ['paper', 'patent']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.venue_or_number is string && data.venue_or_number.size() >= 1 && data.venue_or_number.size() <= 200
+        && data.status in ['submitted', 'pending', 'registered']
+        && data.author_role is string && data.author_role.size() >= 1 && data.author_role.size() <= 100
+        && isOptionalUrl(data.url, 500)
+        && isValidDateStr(data.published_at)
+        && data.is_public is bool
+        && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
+    }
+
+    function isValidCredential(data) {
+      return data.keys().hasAll([
+          'type', 'name', 'issuer', 'score_or_grade', 'acquired_at',
+          'expires_at', 'cert_no', 'is_public', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'type', 'name', 'issuer', 'score_or_grade', 'acquired_at',
+          'expires_at', 'cert_no', 'is_public', 'updated_at'
+        ])
+        && data.type in ['cert', 'english']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.issuer is string && data.issuer.size() >= 1 && data.issuer.size() <= 160
+        && data.score_or_grade is string && data.score_or_grade.size() >= 1 && data.score_or_grade.size() <= 80
+        && isValidDateStr(data.acquired_at)
+        && isOptionalDateStr(data.expires_at)
+        && data.cert_no is string && data.cert_no.size() <= 100
+        && data.is_public is bool
+        && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
+    }
+
+    function isValidGoal(data) {
+      return data.keys().hasAll([
+          'category', 'title', 'target_quarter', 'status',
+          'promoted_ref_id', 'promoted_collection', 'is_public', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'category', 'title', 'target_quarter', 'status',
+          'promoted_ref_id', 'promoted_collection', 'is_public', 'updated_at'
+        ])
+        && data.category in ['paper', 'patent', 'cert', 'english', 'project']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && isValidQuarter(data.target_quarter)
+        && data.status in ['planned', 'in_progress', 'achieved']
+        && data.promoted_ref_id is string && data.promoted_ref_id.size() <= 120
+        && data.promoted_collection is string
+        && data.promoted_collection in ['', 'publications_patents', 'credentials', 'projects']
+        && data.is_public is bool
+        && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
+    }
+
+    function isValidBlogPost(data) {
+      return data.keys().hasAll([
+          'title', 'url', 'platform', 'published_at', 'tags',
+          'summary', 'project_id', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'title', 'url', 'platform', 'published_at', 'tags',
+          'summary', 'project_id', 'updated_at'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && isValidUrl(data.url, 500)
+        && data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 80
+        && isValidDateStr(data.published_at)
+        && data.tags is list && data.tags.size() <= 15
+        && data.summary is string && data.summary.size() <= 1000
+        && data.project_id is string && data.project_id.size() <= 100
+        && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
+    }
+
+    match /profile/{profileId} {
+      allow get: if profileId == 'main' || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && profileId == 'main' && isValidProfile(request.resource.data);
+      allow delete: if isAdmin() && profileId == 'main';
+    }
+
+    match /projects/{projectId} {
+      allow get, list: if resource.data.is_public == true || isAdmin();
+      allow create: if isAdmin() && isValidProject(request.resource.data);
+      allow update: if isAdmin()
+        && isValidProject(request.resource.data)
+        && areImmutableFieldsUnchanged(['created_at']);
+      allow delete: if isAdmin();
+    }
+
+    match /project_reviews/{projectId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidProjectReview(request.resource.data, projectId);
+      allow update: if isAdmin()
+        && isValidProjectReview(request.resource.data, projectId)
+        && areImmutableFieldsUnchanged(['project_id']);
+      allow delete: if isAdmin();
+    }
+
+    match /skills/{skillId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidSkill(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /publications_patents/{itemId} {
+      allow get, list: if resource.data.is_public == true || isAdmin();
+      allow create, update: if isAdmin() && isValidPublicationPatent(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /credentials/{credentialId} {
+      allow get, list: if resource.data.is_public == true || isAdmin();
+      allow create, update: if isAdmin() && isValidCredential(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /goals/{goalId} {
+      allow get, list: if resource.data.is_public == true || isAdmin();
+      allow create, update: if isAdmin() && isValidGoal(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /blog_posts/{postId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidBlogPost(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

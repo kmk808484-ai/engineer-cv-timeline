@@ -1,0 +1,15 @@
+.git/
+.gitignore
+.env
+.env.*
+.next/cache/
+node_modules/.cache/
+.android/
+.gradle/
+.gemini/
+.cache/
+.config/
+.local/
+.npm/
+.bun/
+*.log

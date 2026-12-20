@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Engineer Profile",
+      "description": "Public static profile summary shown in the left fixed sidebar and CV header.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "maxLength": 120 },
+        "bio": { "type": "string", "maxLength": 500 },
+        "email": { "type": "string", "maxLength": 120 },
+        "github_url": { "type": "string", "maxLength": 300 },
+        "blog_url": { "type": "string", "maxLength": 300 },
+        "location": { "type": "string", "maxLength": 100 },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "role", "updated_at"]
+    },
+    "Project": {
+      "title": "Quarterly Project",
+      "description": "Primary timeline entity storing public career project records grouped by quarter.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "quarter": { "type": "string", "pattern": "^[0-9]{4}-Q[1-4]$", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["active", "done"] },
+        "summary_public": { "type": "string", "maxLength": 2000 },
+        "impact_public": { "type": "string", "maxLength": 2000 },
+        "role": { "type": "string", "maxLength": 120 },
+        "skill_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 30 },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string", "maxLength": 40 },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["title", "quarter", "status", "summary_public", "impact_public", "role", "skill_ids", "is_public", "created_at", "updated_at"]
+    },
+    "ProjectReview": {
+      "title": "Confidential Project Review",
+      "description": "1:1 private performance review metrics and notes linked to a project (owner-only).",
+      "type": "object",
+      "properties": {
+        "project_id": { "type": "string", "maxLength": 100 },
+        "kpi_target": { "type": "string", "maxLength": 1000 },
+        "kpi_actual": { "type": "string", "maxLength": 1000 },
+        "contribution_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "troubleshooting": { "type": "string", "maxLength": 3000 },
+        "manager_note": { "type": "string", "maxLength": 2000 },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["project_id", "kpi_target", "kpi_actual", "contribution_pct", "updated_at"]
+    },
+    "Skill": {
+      "title": "Software & Technical Skill",
+      "description": "Technical skill entry displayed in the matrix and linked to projects.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["SW", "언어", "프레임워크", "툴"] },
+        "name": { "type": "string", "maxLength": 80 },
+        "level": { "type": "number", "minimum": 1, "maximum": 4 },
+        "last_used_quarter": { "type": "string", "pattern": "^[0-9]{4}-Q[1-4]$", "maxLength": 10 },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["category", "name", "level", "last_used_quarter", "updated_at"]
+    },
+    "PublicationPatent": {
+      "title": "Publication or Patent",
+      "description": "Paper or patent archive record; internal disclosures use is_public=false.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["paper", "patent"] },
+        "title": { "type": "string", "maxLength": 300 },
+        "venue_or_number": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["submitted", "pending", "registered"] },
+        "author_role": { "type": "string", "maxLength": 100 },
+        "url": { "type": "string", "maxLength": 500 },
+        "published_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 12 },
+        "is_public": { "type": "boolean" },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["type", "title", "venue_or_number", "status", "author_role", "published_at", "is_public", "updated_at"]
+    },
+    "Credential": {
+      "title": "Certification or English Score",
+      "description": "Certification or English proficiency test with expiration tracking.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["cert", "english"] },
+        "name": { "type": "string", "maxLength": 160 },
+        "issuer": { "type": "string", "maxLength": 160 },
+        "score_or_grade": { "type": "string", "maxLength": 80 },
+        "acquired_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 12 },
+        "expires_at": { "type": "string", "maxLength": 12 },
+        "cert_no": { "type": "string", "maxLength": 100 },
+        "is_public": { "type": "boolean" },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["type", "name", "issuer", "score_or_grade", "acquired_at", "is_public", "updated_at"]
+    },
+    "Goal": {
+      "title": "Planned Roadmap Goal",
+      "description": "Upcoming roadmap goal at top of timeline with one-click promotion to archive.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["paper", "patent", "cert", "english", "project"] },
+        "title": { "type": "string", "maxLength": 240 },
+        "target_quarter": { "type": "string", "pattern": "^[0-9]{4}-Q[1-4]$", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["planned", "in_progress", "achieved"] },
+        "promoted_ref_id": { "type": "string", "maxLength": 120 },
+        "promoted_collection": { "type": "string", "maxLength": 60 },
+        "is_public": { "type": "boolean" },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["category", "title", "target_quarter", "status", "is_public", "updated_at"]
+    },
+    "BlogPost": {
+      "title": "Technical Blog Post",
+      "description": "External technical blog article card optionally linked to a project.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 240 },
+        "url": { "type": "string", "maxLength": 500 },
+        "platform": { "type": "string", "maxLength": 80 },
+        "published_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 12 },
+        "tags": { "type": "array", "items": { "type": "string" }, "maxItems": 15 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "project_id": { "type": "string", "maxLength": 100 },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["title", "url", "platform", "published_at", "tags", "summary", "updated_at"]
+    }
+  },
+  "firestore": {
+    "/profile/{profileId}": {
+      "schema": "Profile",
+      "description": "Engineer public profile metadata (singleton document 'main')."
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Quarterly engineering projects shown in the linear timeline."
+    },
+    "/project_reviews/{projectId}": {
+      "schema": "ProjectReview",
+      "description": "Confidential 1:1 performance review records restricted to the single owner."
+    },
+    "/skills/{skillId}": {
+      "schema": "Skill",
+      "description": "Software, language, framework, and tool proficiency matrix."
+    },
+    "/publications_patents/{itemId}": {
+      "schema": "PublicationPatent",
+      "description": "Papers and patents archive; supports private internal disclosures."
+    },
+    "/credentials/{credentialId}": {
+      "schema": "Credential",
+      "description": "Certifications and English scores with automatic expiration handling."
+    },
+    "/goals/{goalId}": {
+      "schema": "Goal",
+      "description": "Planned and in-progress roadmap goals with archive promotion tracking."
+    },
+    "/blog_posts/{postId}": {
+      "schema": "BlogPost",
+      "description": "External technical blog links optionally attached to projects."
+    }
+  }
+}
