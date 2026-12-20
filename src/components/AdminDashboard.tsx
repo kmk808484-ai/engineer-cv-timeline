@@ -43,13 +43,18 @@ import {
 } from '@/lib/firestore-data';
 import {
   computeSkillUsageMap,
+  encodePubVenue,
   formatDday,
+  formatPubVenue,
   getCurrentQuarter,
   getDaysUntilExpiry,
   getEffectiveExpiresAt,
+  getPubCategory,
+  getPubCategoryLabel,
   getTodayIso,
   isCredentialExpired,
   isCredentialExpiringSoon,
+  type PubCategory,
 } from '@/lib/cv-utils';
 import {
   DEFAULT_PROFILE,
@@ -71,7 +76,6 @@ import {
   type ProjectStatus,
   type PublicationPatent,
   type PubPatentStatus,
-  type PubPatentType,
   type Skill,
   type SkillCategory,
 } from '@/types/cv';
@@ -86,10 +90,10 @@ type AdminTab =
   | 'profile';
 
 const TAB_LIST: { id: AdminTab; label: string }[] = [
-  { id: 'projects', label: '프로젝트 · 고과' },
   { id: 'goals', label: '예정 목표 (승격)' },
+  { id: 'projects', label: '프로젝트 · 고과' },
   { id: 'skills', label: 'SW · 기술' },
-  { id: 'pubs', label: '논문 · 특허' },
+  { id: 'pubs', label: '특허 · 논문 · 학술' },
   { id: 'credentials', label: '자격 · 어학' },
   { id: 'blog', label: '기술 블로그' },
   { id: 'profile', label: '프로필' },
@@ -145,9 +149,9 @@ export function AdminDashboard() {
   const [skillLevel, setSkillLevel] = useState(3);
   const [skillLastQuarter, setSkillLastQuarter] = useState(getCurrentQuarter());
 
-  // Publication/Patent form state
+  // Publication/Patent/Conference form state
   const [editingPubId, setEditingPubId] = useState('');
-  const [pubType, setPubType] = useState<PubPatentType>('patent');
+  const [pubCategory, setPubCategory] = useState<PubCategory>('patent');
   const [pubTitle, setPubTitle] = useState('');
   const [pubVenue, setPubVenue] = useState('');
   const [pubStatus, setPubStatus] = useState<PubPatentStatus>('pending');
@@ -447,10 +451,10 @@ export function AdminDashboard() {
     }
   };
 
-  // Pub/Patent handlers
+  // Pub/Patent/Conference handlers
   const resetPubForm = () => {
     setEditingPubId('');
-    setPubType('patent');
+    setPubCategory('patent');
     setPubTitle('');
     setPubVenue('');
     setPubStatus('pending');
@@ -462,9 +466,9 @@ export function AdminDashboard() {
 
   const startEditPub = (p: PublicationPatent) => {
     setEditingPubId(p.id);
-    setPubType(p.type);
+    setPubCategory(getPubCategory(p));
     setPubTitle(p.title);
-    setPubVenue(p.venue_or_number);
+    setPubVenue(formatPubVenue(p.venue_or_number));
     setPubStatus(p.status);
     setPubAuthorRole(p.author_role);
     setPubUrl(p.url || '');
@@ -479,16 +483,16 @@ export function AdminDashboard() {
     try {
       await savePublicationPatent({
         id: editingPubId || undefined,
-        type: pubType,
+        type: pubCategory === 'patent' ? 'patent' : 'paper',
         title: pubTitle,
-        venue_or_number: pubVenue || '-',
+        venue_or_number: encodePubVenue(pubCategory, pubVenue),
         status: pubStatus,
         author_role: pubAuthorRole || '저자',
         url: pubUrl,
         published_at: pubDate,
         is_public: pubIsPublic,
       });
-      showNotice('ok', '논문/특허 항목을 저장했습니다.');
+      showNotice('ok', `${getPubCategoryLabel(pubCategory)} 항목을 저장했습니다.`);
       resetPubForm();
       await loadData();
     } catch (err) {
@@ -1466,7 +1470,7 @@ export function AdminDashboard() {
                 >
                   <div className="flex items-center justify-between pb-2 border-b border-[#CBD5E1]">
                     <h2 className="text-sm font-bold">
-                      {editingPubId ? '논문 · 특허 수정' : '새 논문 · 특허 추가'}
+                      {editingPubId ? '특허 · 논문 · 학술 수정' : '새 특허 · 논문 · 학술 추가'}
                     </h2>
                     {editingPubId && (
                       <button
@@ -1482,12 +1486,13 @@ export function AdminDashboard() {
                     <div>
                       <label className="block font-bold mb-1">구분</label>
                       <select
-                        value={pubType}
-                        onChange={(e) => setPubType(e.target.value as PubPatentType)}
+                        value={pubCategory}
+                        onChange={(e) => setPubCategory(e.target.value as PubCategory)}
                         className="w-full border border-[#CBD5E1] px-2.5 py-2 bg-white text-sm"
                       >
-                        <option value="paper">논문 (paper)</option>
                         <option value="patent">특허 (patent)</option>
+                        <option value="paper">논문 (paper)</option>
+                        <option value="conference">학술대회 (conference)</option>
                       </select>
                     </div>
                     <div>
@@ -1515,11 +1520,23 @@ export function AdminDashboard() {
                     />
                   </div>
                   <div>
-                    <label className="block font-bold mb-1">학회명 / 출원·등록번호</label>
+                    <label className="block font-bold mb-1">
+                      {pubCategory === 'patent'
+                        ? '출원 · 등록번호'
+                        : pubCategory === 'conference'
+                          ? '학술대회명'
+                          : '저널명 / DOI'}
+                    </label>
                     <input
                       value={pubVenue}
                       onChange={(e) => setPubVenue(e.target.value)}
-                      placeholder="예: KR-10-2026-0148291 또는 IEEE ..."
+                      placeholder={
+                        pubCategory === 'patent'
+                          ? '예: KR-10-2026-0148291'
+                          : pubCategory === 'conference'
+                            ? '예: 대한설비공학회 2026 하계학술발표대회'
+                            : '예: Applied Thermal Engineering (SCIE)'
+                      }
                       className="w-full border border-[#CBD5E1] px-3 py-2 font-mono text-sm"
                     />
                   </div>
@@ -1567,12 +1584,14 @@ export function AdminDashboard() {
                     disabled={busy}
                     className="w-full py-2.5 bg-[#0F172A] text-white font-bold cursor-pointer"
                   >
-                    논문/특허 저장
+                    {getPubCategoryLabel(pubCategory)} 저장
                   </button>
                 </form>
 
                 <div className="lg:col-span-7 space-y-3">
-                  {bundle.publications_patents.map((pub) => (
+                  {bundle.publications_patents.map((pub) => {
+                    const cat = getPubCategory(pub);
+                    return (
                     <div
                       key={pub.id}
                       className="bg-white border border-[#CBD5E1] p-4 flex items-start justify-between gap-3"
@@ -1580,9 +1599,9 @@ export function AdminDashboard() {
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono mb-1">
                           <span className="font-bold text-[#0F6B63]">
-                            {pub.type === 'paper' ? '논문' : '특허'}
+                            {getPubCategoryLabel(cat)}
                           </span>
-                          <span>{pub.venue_or_number}</span>
+                          <span>{formatPubVenue(pub.venue_or_number)}</span>
                           <span className="px-1.5 py-0.5 bg-[#EEF2FF] text-[#3730A3]">
                             {PUB_STATUS_LABELS[pub.status]}
                           </span>
@@ -1618,7 +1637,8 @@ export function AdminDashboard() {
                         </button>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </div>
             )}

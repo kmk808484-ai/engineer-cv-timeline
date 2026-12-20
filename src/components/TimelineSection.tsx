@@ -20,6 +20,8 @@ import {
   dateToQuarter,
   formatQuarterDisplay,
   getCurrentQuarter,
+  getPubCategory,
+  getPubCategoryLabel,
 } from '@/lib/cv-utils';
 import { compressImageToDataUrl } from '@/lib/theme';
 import type {
@@ -194,7 +196,7 @@ export function TimelineSection({
       if (q && groups.has(q)) {
         groups.get(q)!.milestones.push({
           id: `pub-${pub.id}`,
-          label: `${pub.type === 'patent' ? '특허' : '논문'} · ${pub.title}`,
+          label: `${getPubCategoryLabel(getPubCategory(pub))} · ${pub.title}`,
         });
       }
     }

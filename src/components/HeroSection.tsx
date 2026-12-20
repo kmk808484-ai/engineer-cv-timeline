@@ -232,7 +232,7 @@ export function HeroSection({
           </div>
 
           <div className="bg-white/95 border border-[var(--border-color)] rounded-[10px] px-4 py-3.5">
-            <p className="mono-scaled text-[var(--text-muted)]">논문 · 특허</p>
+            <p className="mono-scaled text-[var(--text-muted)]">특허 · 논문 · 학술</p>
             <p className="mt-1 text-lg font-bold text-[var(--text-primary)] tabular-nums">
               {pubPatentCount}건
             </p>

@@ -7,9 +7,11 @@ import { fetchCvBundle } from '@/lib/firestore-data';
 import {
   computeSkillUsageMap,
   formatDday,
+  formatPubVenue,
   formatQuarterDisplay,
   getDaysUntilExpiry,
   getEffectiveExpiresAt,
+  getPubCategory,
   isCredentialExpired,
 } from '@/lib/cv-utils';
 import { applyThemeToDocument } from '@/lib/theme';
@@ -58,6 +60,28 @@ export default function ExportCvPage() {
       (c) => !(c.type === 'english' && isCredentialExpired(c))
     );
   }, [bundle]);
+
+  const certs = useMemo(
+    () => activeCredentials.filter((c) => c.type === 'cert'),
+    [activeCredentials]
+  );
+  const languages = useMemo(
+    () => activeCredentials.filter((c) => c.type === 'english'),
+    [activeCredentials]
+  );
+
+  const patents = useMemo(
+    () => (bundle?.publications_patents || []).filter((p) => getPubCategory(p) === 'patent'),
+    [bundle]
+  );
+  const papers = useMemo(
+    () => (bundle?.publications_patents || []).filter((p) => getPubCategory(p) === 'paper'),
+    [bundle]
+  );
+  const conferences = useMemo(
+    () => (bundle?.publications_patents || []).filter((p) => getPubCategory(p) === 'conference'),
+    [bundle]
+  );
 
   const activeSkillCategories = useMemo(() => {
     const set = new Set((bundle?.skills || []).map((s) => s.category));
@@ -219,31 +243,27 @@ export default function ExportCvPage() {
               </section>
             )}
 
-            {/* Section 3: Publications & Patents */}
-            {bundle.publications_patents.length > 0 && (
+            {/* Section 3: Patents */}
+            {patents.length > 0 && (
               <section className="print-avoid-break">
                 <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#13294B] pb-1.5 border-b border-[#13294B] mb-3">
-                  3. 논문 · 특허
+                  3. 특허
                 </h2>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-[#13294B]">
-                      <th className="py-1.5 pr-2 font-mono">구분</th>
-                      <th className="py-1.5 pr-2 font-mono">제목</th>
-                      <th className="py-1.5 pr-2 font-mono">학회/번호</th>
+                      <th className="py-1.5 pr-2 font-mono">명칭</th>
+                      <th className="py-1.5 pr-2 font-mono">출원/등록번호</th>
                       <th className="py-1.5 pr-2 font-mono">상태</th>
                       <th className="py-1.5 font-mono">일자</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {bundle.publications_patents.map((pub) => (
+                    {patents.map((pub) => (
                       <tr key={pub.id} className="border-b border-[#D9E2EC]">
-                        <td className="py-2 pr-2 font-bold whitespace-nowrap">
-                          {pub.type === 'paper' ? '논문' : '특허'}
-                        </td>
-                        <td className="py-2 pr-2 text-[#13294B]">{pub.title}</td>
+                        <td className="py-2 pr-2 text-[#13294B] font-medium">{pub.title}</td>
                         <td className="py-2 pr-2 font-mono text-[#334E68]">
-                          {pub.venue_or_number}
+                          {formatPubVenue(pub.venue_or_number)}
                         </td>
                         <td className="py-2 pr-2 whitespace-nowrap">
                           {PUB_STATUS_LABELS[pub.status]}
@@ -258,31 +278,128 @@ export default function ExportCvPage() {
               </section>
             )}
 
-            {/* Section 4: Credentials & English */}
-            {activeCredentials.length > 0 && (
+            {/* Section 4: Certifications */}
+            {certs.length > 0 && (
               <section className="print-avoid-break">
                 <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#13294B] pb-1.5 border-b border-[#13294B] mb-3">
-                  4. 자격증 · 어학 성적
+                  4. 자격증
                 </h2>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-[#13294B]">
-                      <th className="py-1.5 pr-2 font-mono">구분</th>
                       <th className="py-1.5 pr-2 font-mono">명칭</th>
-                      <th className="py-1.5 pr-2 font-mono">등급/점수</th>
+                      <th className="py-1.5 pr-2 font-mono">등급/결과</th>
+                      <th className="py-1.5 pr-2 font-mono">발급기관</th>
+                      <th className="py-1.5 font-mono">취득일</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {certs.map((c) => (
+                      <tr key={c.id} className="border-b border-[#D9E2EC]">
+                        <td className="py-2 pr-2 text-[#13294B] font-medium">{c.name}</td>
+                        <td className="py-2 pr-2 font-mono font-bold">{c.score_or_grade}</td>
+                        <td className="py-2 pr-2 text-[#334E68]">{c.issuer}</td>
+                        <td className="py-2 font-mono whitespace-nowrap tabular-nums">
+                          {c.acquired_at}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+
+            {/* Section 5: Papers */}
+            {papers.length > 0 && (
+              <section className="print-avoid-break">
+                <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#13294B] pb-1.5 border-b border-[#13294B] mb-3">
+                  5. 논문
+                </h2>
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#13294B]">
+                      <th className="py-1.5 pr-2 font-mono">제목</th>
+                      <th className="py-1.5 pr-2 font-mono">저널/DOI</th>
+                      <th className="py-1.5 pr-2 font-mono">상태</th>
+                      <th className="py-1.5 font-mono">일자</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {papers.map((pub) => (
+                      <tr key={pub.id} className="border-b border-[#D9E2EC]">
+                        <td className="py-2 pr-2 text-[#13294B] font-medium">{pub.title}</td>
+                        <td className="py-2 pr-2 font-mono text-[#334E68]">
+                          {formatPubVenue(pub.venue_or_number)}
+                        </td>
+                        <td className="py-2 pr-2 whitespace-nowrap">
+                          {PUB_STATUS_LABELS[pub.status]}
+                        </td>
+                        <td className="py-2 font-mono whitespace-nowrap tabular-nums">
+                          {pub.published_at}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+
+            {/* Section 6: Conferences */}
+            {conferences.length > 0 && (
+              <section className="print-avoid-break">
+                <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#13294B] pb-1.5 border-b border-[#13294B] mb-3">
+                  6. 학술대회
+                </h2>
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#13294B]">
+                      <th className="py-1.5 pr-2 font-mono">제목</th>
+                      <th className="py-1.5 pr-2 font-mono">학술대회명</th>
+                      <th className="py-1.5 pr-2 font-mono">상태</th>
+                      <th className="py-1.5 font-mono">일자</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {conferences.map((pub) => (
+                      <tr key={pub.id} className="border-b border-[#D9E2EC]">
+                        <td className="py-2 pr-2 text-[#13294B] font-medium">{pub.title}</td>
+                        <td className="py-2 pr-2 font-mono text-[#334E68]">
+                          {formatPubVenue(pub.venue_or_number)}
+                        </td>
+                        <td className="py-2 pr-2 whitespace-nowrap">
+                          {PUB_STATUS_LABELS[pub.status]}
+                        </td>
+                        <td className="py-2 font-mono whitespace-nowrap tabular-nums">
+                          {pub.published_at}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+
+            {/* Section 7: Languages */}
+            {languages.length > 0 && (
+              <section className="print-avoid-break">
+                <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#13294B] pb-1.5 border-b border-[#13294B] mb-3">
+                  7. 어학 성적
+                </h2>
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#13294B]">
+                      <th className="py-1.5 pr-2 font-mono">명칭</th>
+                      <th className="py-1.5 pr-2 font-mono">점수/등급</th>
                       <th className="py-1.5 pr-2 font-mono">발급기관</th>
                       <th className="py-1.5 font-mono">취득일 / 만료</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {activeCredentials.map((c) => {
+                    {languages.map((c) => {
                       const exp = getEffectiveExpiresAt(c);
                       return (
                         <tr key={c.id} className="border-b border-[#D9E2EC]">
-                          <td className="py-2 pr-2 font-bold whitespace-nowrap">
-                            {c.type === 'english' ? '어학' : '자격증'}
-                          </td>
-                          <td className="py-2 pr-2 text-[#13294B]">{c.name}</td>
+                          <td className="py-2 pr-2 text-[#13294B] font-medium">{c.name}</td>
                           <td className="py-2 pr-2 font-mono font-bold">{c.score_or_grade}</td>
                           <td className="py-2 pr-2 text-[#334E68]">{c.issuer}</td>
                           <td className="py-2 font-mono whitespace-nowrap tabular-nums">
