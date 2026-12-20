@@ -10,12 +10,27 @@ import type {
   BlogPost,
   Profile,
 } from '@/types/cv';
-import { GOAL_CATEGORY_LABELS, PUB_STATUS_LABELS, ADMIN_EMAIL } from '@/types/cv';
+import {
+  ADMIN_EMAIL,
+  DEFAULT_THEME_CONFIG,
+  GOAL_CATEGORY_LABELS,
+  PUB_STATUS_LABELS,
+} from '@/types/cv';
 
 export function parseQuarterValue(quarter: string): number {
-  const m = /^(\d{4})-Q([1-4])$/.exec(quarter.trim());
+  const normalized = quarter.trim().replace(/\s+/, '-');
+  const m = /^(\d{4})-Q([1-4])$/.exec(normalized);
   if (!m) return 0;
   return Number(m[1]) * 10 + Number(m[2]);
+}
+
+export function normalizeQuarter(quarter: string): string {
+  const normalized = quarter.trim().replace(/\s+/, '-').toUpperCase();
+  return /^\d{4}-Q[1-4]$/.test(normalized) ? normalized : quarter.trim();
+}
+
+export function formatQuarterDisplay(quarter: string): string {
+  return quarter.replace('-', ' ');
 }
 
 export function compareQuartersDesc(a: string, b: string): number {
@@ -148,10 +163,12 @@ export function generateReviewMarkdown(
     .sort((a, b) => b.acquired_at.localeCompare(a.acquired_at));
 
   const lines: string[] = [];
-  const profileName = bundle.profile?.name || '엔지니어';
+  const profileName = bundle.profile?.name || '김엔지니어';
   lines.push(`# 성과 고과 요약 리포트 (${fromQuarter} ~ ${toQuarter})`);
   lines.push('');
-  lines.push(`- **작성자**: ${profileName}${bundle.profile?.role ? ` (${bundle.profile.role})` : ''}`);
+  lines.push(
+    `- **작성자**: ${profileName}${bundle.profile?.role ? ` (${bundle.profile.role})` : ''}`
+  );
   lines.push(`- **집계 기간**: ${fromQuarter} ~ ${toQuarter}`);
   lines.push(
     `- **요약**: 프로젝트 ${matchedProjects.length}건 · 달성 목표 ${matchedGoals.length}건 · 논문/특허 ${matchedPubs.length}건 · 자격/어학 ${matchedCreds.length}건`
@@ -186,11 +203,15 @@ export function generateReviewMarkdown(
         .filter(Boolean)
         .join(', ');
       lines.push(`#### [${p.quarter}] ${p.title}`);
-      lines.push(`- **역할**: ${p.role}${skillNames ? ` | **활용 기술**: ${skillNames}` : ''}`);
+      lines.push(`- **역할**: ${p.role}${skillNames ? ` | **활용 SW/기술**: ${skillNames}` : ''}`);
       lines.push(`- **핵심 요약**: ${p.summary_public}`);
-      lines.push(`- **정량/정성 성과**: ${p.impact_public}`);
+      if (p.impact_public) {
+        lines.push(`- **주요 성과**: ${p.impact_public}`);
+      }
       if (r) {
-        lines.push(`- **KPI 목표 / 실적**: ${r.kpi_target} → **${r.kpi_actual}** (기여도 ${r.contribution_pct}%)`);
+        lines.push(
+          `- **KPI 목표 / 실적**: ${r.kpi_target} → **${r.kpi_actual}** (기여도 ${r.contribution_pct}%)`
+        );
         if (r.troubleshooting) {
           lines.push(`- **장애 대응 / 기술적 난제 해결**: ${r.troubleshooting}`);
         }
@@ -208,9 +229,7 @@ export function generateReviewMarkdown(
     lines.push('_해당 기간에 달성 완료된 목표가 없습니다._');
   } else {
     for (const g of matchedGoals) {
-      lines.push(
-        `- [${g.target_quarter}] **${GOAL_CATEGORY_LABELS[g.category]}** — ${g.title}`
-      );
+      lines.push(`- [${g.target_quarter}] **${GOAL_CATEGORY_LABELS[g.category]}** — ${g.title}`);
     }
   }
   lines.push('');
@@ -253,84 +272,91 @@ export function buildSampleCvSeedData(): Omit<FullBackupPayload, 'exported_at' |
   const now = new Date().toISOString();
 
   const profile: Profile = {
-    name: '김민규',
-    role: 'Systems & Embedded AI Software Engineer',
-    bio: '실시간 데이터 파이프라인, 시뮬레이션 자동화, 엣지 추론 최적화를 중심으로 분기별 성과를 기록하는 엔지니어 CV입니다.',
+    name: '김엔지니어',
+    role: 'Senior HVAC & Thermal Systems Engineer',
+    headline: '고효율 HVAC 공조 시스템 설계와 열유체·에너지 최적화에 집중하는 엔지니어',
+    bio: '데이터센터 냉각·클린룸 공조·저GWP 히트펌프 프로젝트와 CFD 열유동 해석, 논문·특허, 국가기술자격 기록을 분기별로 아카이빙합니다.',
+    years_exp: '7년+',
     email: ADMIN_EMAIL,
     github_url: 'https://github.com/kmk808484-ai',
     blog_url: 'https://velog.io',
     location: 'Seoul, South Korea',
+    avatar_url: '',
+    theme_config: DEFAULT_THEME_CONFIG,
     updated_at: now,
   };
 
   const skills: Skill[] = [
-    { id: 'skill-python', category: '언어', name: 'Python', level: 4, last_used_quarter: '2026-Q4', updated_at: now },
-    { id: 'skill-cpp', category: '언어', name: 'C++17', level: 3, last_used_quarter: '2026-Q4', updated_at: now },
-    { id: 'skill-ts', category: '언어', name: 'TypeScript', level: 3, last_used_quarter: '2026-Q4', updated_at: now },
-    { id: 'skill-matlab', category: 'SW', name: 'MATLAB / Simulink', level: 4, last_used_quarter: '2026-Q3', updated_at: now },
-    { id: 'skill-pytorch', category: '프레임워크', name: 'PyTorch', level: 4, last_used_quarter: '2026-Q4', updated_at: now },
-    { id: 'skill-nextjs', category: '프레임워크', name: 'Next.js', level: 3, last_used_quarter: '2026-Q4', updated_at: now },
-    { id: 'skill-docker', category: '툴', name: 'Docker / Linux', level: 3, last_used_quarter: '2026-Q4', updated_at: now },
-    { id: 'skill-tensorrt', category: 'SW', name: 'TensorRT', level: 3, last_used_quarter: '2026-Q3', updated_at: now },
+    { id: 'skill-fluent', category: '열유체 · 에너지 해석 SW', name: 'ANSYS Fluent', level: 4, last_used_quarter: '2026-Q4', updated_at: now },
+    { id: 'skill-energyplus', category: '열유체 · 에너지 해석 SW', name: 'EnergyPlus', level: 4, last_used_quarter: '2026-Q4', updated_at: now },
+    { id: 'skill-ees', category: '열유체 · 에너지 해석 SW', name: 'EES', level: 3, last_used_quarter: '2026-Q3', updated_at: now },
+    { id: 'skill-hap', category: '열유체 · 에너지 해석 SW', name: 'HAP', level: 3, last_used_quarter: '2026-Q2', updated_at: now },
+    { id: 'skill-autocad', category: '설계 · BIM · CAD', name: 'AutoCAD', level: 4, last_used_quarter: '2026-Q4', updated_at: now },
+    { id: 'skill-revit', category: '설계 · BIM · CAD', name: 'Revit MEP', level: 4, last_used_quarter: '2026-Q3', updated_at: now },
+    { id: 'skill-solidworks', category: '설계 · BIM · CAD', name: 'SolidWorks', level: 3, last_used_quarter: '2026-Q2', updated_at: now },
+    { id: 'skill-bacnet', category: '제어 · 데이터 · 계측', name: 'BACnet/BMS', level: 4, last_used_quarter: '2026-Q4', updated_at: now },
+    { id: 'skill-matlab', category: '제어 · 데이터 · 계측', name: 'MATLAB', level: 3, last_used_quarter: '2026-Q3', updated_at: now },
+    { id: 'skill-python', category: '제어 · 데이터 · 계측', name: 'Python', level: 3, last_used_quarter: '2026-Q4', updated_at: now },
+    { id: 'skill-labview', category: '제어 · 데이터 · 계측', name: 'LabVIEW', level: 2, last_used_quarter: '2026-Q1', updated_at: now },
   ];
 
   const projects: Project[] = [
     {
-      id: 'proj-2026-q4-edge-runtime',
-      title: '멀티모달 센서 퓨전 엣지 추론 런타임 경량화',
+      id: 'proj-2026-q4-dc-hybrid',
+      title: '고밀도 AI 데이터센터 하이브리드 공랭·수랭(CDU) 열관리 최적화',
       quarter: '2026-Q4',
       status: 'active',
-      role: '테크 리드 · 추론 엔진 아키텍트',
+      role: '리드 열유체 · 공조 시스템 엔지니어',
       summary_public:
-        '이기종 카메라·라이다 입력을 단일 비동기 파이프라인으로 통합하고 INT8 양자화 기반 경량 런타임을 설계했습니다.',
+        '랙당 40kW급 고발열 서버존을 대상으로 ANSYS Fluent 3D CFD 열유동 해석과 EnergyPlus 연간 에너지 시뮬레이션을 수행해 공랭+액랭 하이브리드 배관·디퓨저 아키텍처를 설계했습니다.',
       impact_public:
-        'P99 추론 지연시간 42ms → 19ms(-54.8%) 단축, GPU 메모리 피크 38% 절감 및 현장 배포 이미지 크기 1.4GB 축소.',
-      skill_ids: ['skill-python', 'skill-cpp', 'skill-pytorch', 'skill-tensorrt', 'skill-docker'],
+        '핫스팟 피크 온도 6.4℃ 저감, 연간 냉각 PUE 1.38 → 1.24 개선 및 펌프·팬 소비전력 18.5% 절감.',
+      skill_ids: ['skill-fluent', 'skill-energyplus', 'skill-autocad', 'skill-bacnet', 'skill-python'],
       is_public: true,
       created_at: '2026-10-05T09:00:00.000Z',
       updated_at: now,
     },
     {
-      id: 'proj-2026-q3-sim-pipeline',
-      title: '분산 HIL 시뮬레이션 자동 검증 플랫폼 구축',
+      id: 'proj-2026-q3-cleanroom-oac',
+      title: '반도체 클린룸 외조기(OAC) 외기 엔탈피 연동 가변풍량·차압 제어 구축',
       quarter: '2026-Q3',
       status: 'done',
-      role: '메인 개발자 (아키텍처 설계 및 CI 연동)',
+      role: '공조 설계 및 BMS 제어 로직 총괄',
       summary_public:
-        '야간 배치로 수동 실행하던 제어 로직 회귀 테스트를 컨테이너 기반 병렬 시뮬레이션 워크플로우로 전환했습니다.',
+        'ISO Class 5 클린룸의 재열·가습 에너지 손실을 줄이기 위해 외기 엔탈피 기반 다단 냉각코일 제어 및 실내 정압 연동 VFD 풍량 알고리즘을 개발·시운전했습니다.',
       impact_public:
-        '전체 시나리오 검증 시간 9.5시간 → 1.2시간으로 87% 단축, 릴리즈 전 결함 사전 탐지율 2.3배 향상.',
-      skill_ids: ['skill-python', 'skill-matlab', 'skill-docker', 'skill-ts'],
+        '하절기 제습·재열 에너지 21.3% 절감, 실간 차압 편차 ±0.8Pa 이내 안정화 및 특허 1건 출원.',
+      skill_ids: ['skill-revit', 'skill-bacnet', 'skill-matlab', 'skill-ees'],
       is_public: true,
       created_at: '2026-07-08T09:00:00.000Z',
       updated_at: now,
     },
     {
-      id: 'proj-2026-q2-telemetry-ui',
-      title: '실시간 장비 텔레메트리 이상탐지 대시보드',
+      id: 'proj-2026-q2-lowgwp-hp',
+      title: '저GWP 냉매(R-454B) 적용 인버터 히트펌프 칠러 부분부하 성능 최적화',
       quarter: '2026-Q2',
       status: 'done',
-      role: '풀스택 엔지니어',
+      role: '열역학 사이클 해석 및 실증 담당',
       summary_public:
-        '고빈도 시계열 로그에서 드리프트와 스파이크를 실시간 시각화하고 엔지니어가 원인 구간을 3클릭 내에 추적할 수 있는 웹 콘솔을 개발했습니다.',
+        '친환경 냉매 전환 규제에 대응해 EES 사이클 모델링 및 열교환기 분배기 형상 개선(SolidWorks)을 수행하고 25~100% 부하 구간의 IPLV 성능을 실증했습니다.',
       impact_public:
-        '현장 장애 원인 분석 평균 소요시간(MTTR) 4.2시간 → 45분 단축, 유관 3개 팀 월간 활성 사용자 100% 전환.',
-      skill_ids: ['skill-ts', 'skill-nextjs', 'skill-python'],
+        '부분부하 통합효율(IPLV) 기존 대비 +11.2% 향상, 저외기(-10℃) 제상 주기 35% 연장.',
+      skill_ids: ['skill-ees', 'skill-hap', 'skill-solidworks', 'skill-fluent'],
       is_public: true,
       created_at: '2026-04-10T09:00:00.000Z',
       updated_at: now,
     },
     {
-      id: 'proj-2026-q1-calibration',
-      title: '자동 캘리브레이션 파라미터 최적화 모듈',
+      id: 'proj-2026-q1-fdd-bms',
+      title: '대형 복합시설 냉동기·공조기(AHU) 자동 이상진단(FDD) 계측 파이프라인',
       quarter: '2026-Q1',
       status: 'done',
-      role: '알고리즘 엔지니어',
+      role: '데이터 계측 · 진단 알고리즘 개발',
       summary_public:
-        '베이지안 최적화 기법을 도입해 수작업에 의존하던 제어기 튜닝 파라미터 탐색 프로세스를 자동화했습니다.',
+        '현장 BMS(BACnet) 1분 주기 센서 데이터에서 밸브 누설, 코일 파울링, 센서 드리프트를 자동 탐지하는 Python/LabVIEW 기반 FDD 리포팅 체계를 구축했습니다.',
       impact_public:
-        '신규 모델 셋업 공수 5인일 → 0.5인일로 절감, 기준 트랙 오차 RMS 14% 개선.',
-      skill_ids: ['skill-python', 'skill-matlab', 'skill-cpp'],
+        '설비 고장 사전 탐지 리드타임 2주 확보, 연간 유지보수 점검 공수 40% 단축.',
+      skill_ids: ['skill-bacnet', 'skill-python', 'skill-labview', 'skill-energyplus'],
       is_public: true,
       created_at: '2026-01-15T09:00:00.000Z',
       updated_at: now,
@@ -339,84 +365,94 @@ export function buildSampleCvSeedData(): Omit<FullBackupPayload, 'exported_at' |
 
   const project_reviews: ProjectReview[] = [
     {
-      project_id: 'proj-2026-q4-edge-runtime',
-      kpi_target: 'P99 레이턴시 25ms 이하 달성 및 3개 핵심 라인 PoC 완료',
-      kpi_actual: 'P99 19ms 달성(목표 대비 +24% 초과), 3개 라인 조기 적용 및 2027 상반기 양산 확정',
-      contribution_pct: 75,
+      project_id: 'proj-2026-q4-dc-hybrid',
+      kpi_target: 'AI 서버존 냉각 PUE 1.28 이하 달성 및 고객사 기본설계 승인',
+      kpi_actual: 'PUE 1.24 달성(목표 대비 0.04 초과 개선), 발주처 기술평가 1위 선정 및 본설계 수주',
+      contribution_pct: 80,
       troubleshooting:
-        'CUDA 스트림 경합으로 4시간 연속 구동 시 간헐적 메모리 단편화 발생 → 고정 풀 Allocator 도입 및 프로파일러 자동 경보 추가해 해결.',
+        '고발열 랙 상단 재순환(Hot Aisle Recirculation)으로 상부 3U 온도 급상승 → CFD 파라미터 스터디로 블랭킹 패널 + 천장 리턴 덕트 배플 각도 최적화해 6.4℃ 저감.',
       manager_note:
-        '유관 하드웨어 팀과 스펙 협의를 직접 리드하며 일정 지연 없이 릴리즈 완료. 연말 고과 핵심 어필 항목.',
+        '발주처 기술 미팅에서 CFD 해석 근거를 직접 발표해 신뢰 확보. 연말 고과 최우수 핵심 성과.',
       updated_at: now,
     },
     {
-      project_id: 'proj-2026-q3-sim-pipeline',
-      kpi_target: '회귀 테스트 소요시간 3시간 이내 단축',
-      kpi_actual: '1.2시간 달성 (목표 대비 2.5배 초과 달성), 주간 릴리즈 주기 정착',
+      project_id: 'proj-2026-q3-cleanroom-oac',
+      kpi_target: '클린룸 공조 에너지 15% 절감 및 차압 이탈 알람 월 2건 이하',
+      kpi_actual: '에너지 21.3% 절감, 시운전 이후 3개월 연속 차압 이탈 0건 달성 + 직무발명 출원 완료',
       contribution_pct: 85,
       troubleshooting:
-        '라이선스 서버 동시 접속 한도로 병렬 워커 실패 → 지수 백오프 큐 및 스냅샷 캐싱으로 재시도율 0.2% 미만 유지.',
-      manager_note:
-        '팀 내 테스트 문화 혁신에 기여. 사내 우수 엔지니어링 사례 발표 완료.',
+        '환절기 외기 습도 급변 구간에서 PID 댐퍼 헌팅 발생 → 엔탈피 데드밴드 및 피드포워드 보정항 적용으로 안정화.',
+      manager_note: '현장 시운전 야간 대응 주도 및 표준 제어 시퀀스 사내 가이드 문서화 완료.',
       updated_at: now,
     },
     {
-      project_id: 'proj-2026-q2-telemetry-ui',
-      kpi_target: '주요 장애 분석 리드타임 50% 이상 단축',
-      kpi_actual: 'MTTR 82% 단축 (4.2h → 45m), 3개 부서 공식 진단 툴로 채택',
+      project_id: 'proj-2026-q2-lowgwp-hp',
+      kpi_target: '신규 저GWP 모델 IPLV +8% 이상 확보 및 인증 시험 통과',
+      kpi_actual: 'IPLV +11.2% 확보, 공인 시험소 1차 합격으로 출시 일정 3주 단축',
+      contribution_pct: 75,
+      troubleshooting:
+        '저부하 구간 증발기 냉매 편류로 과열도 진동 → 분배기 오리피스 직경 재설계 및 EEV 개도 맵 재튜닝.',
+      manager_note: '유관 연구소 및 시험팀과 협업해 설계 변경 횟수 최소화.',
+      updated_at: now,
+    },
+    {
+      project_id: 'proj-2026-q1-fdd-bms',
+      kpi_target: '주요 공조기 12대 이상진단 자동화 및 오경보율 10% 이하',
+      kpi_actual: 'AHU 18대·냉동기 4대 확대 적용, 오경보율 3.8% 달성',
       contribution_pct: 90,
       troubleshooting:
-        '10만 포인트 이상 시계열 렌더링 시 브라우저 프레임 드랍 → LTTB 다운샘플링 + Web Worker 전처리로 60fps 유지.',
-      manager_note:
-        '현장 엔지니어 피드백을 2주 스프린트로 빠르게 반영해 높은 내부 만족도 획득.',
-      updated_at: now,
-    },
-    {
-      project_id: 'proj-2026-q1-calibration',
-      kpi_target: '셋업 공수 50% 절감 및 제어 오차 10% 개선',
-      kpi_actual: '셋업 공수 90% 절감, RMS 오차 14% 개선',
-      contribution_pct: 70,
-      troubleshooting:
-        '실차 데이터 노이즈로 초기 최적화 수렴 불안정 → 강건 손실 함수(Huber) 적용으로 수렴 분산 60% 감소.',
-      manager_note: '신규 입사자 온보딩 문서와 튜닝 가이드까지 함께 정리함.',
+        '현장 외기온도 센서 결측으로 규칙 기반 오탐 발생 → 이동 중앙값 필터 및 인접 센서 교차 검증 로직 도입.',
+      manager_note: '운영팀 월간 에너지 리포트 자동 생성까지 확장해 높은 만족도 획득.',
       updated_at: now,
     },
   ];
 
   const publications_patents: PublicationPatent[] = [
     {
-      id: 'pub-2026-patent-1',
+      id: 'pub-2026-oac-patent',
       type: 'patent',
-      title: '이기종 센서 동기화 기반 실시간 양자화 추론 스케줄링 장치 및 방법',
-      venue_or_number: 'KR-10-2026-0148291',
+      title: '외기 엔탈피 연동 클린룸 외조기(OAC) 가변풍량 및 차압 제어 장치',
+      venue_or_number: '대한민국 특허청 · 10-2026-0098412',
       status: 'pending',
-      author_role: '주발명자 (기여도 70%)',
+      author_role: '주발명자 (70%)',
       url: '',
-      published_at: '2026-10-22',
+      published_at: '2026-08-18',
       is_public: true,
       updated_at: now,
     },
     {
-      id: 'pub-2026-paper-1',
+      id: 'pub-2025-scie-paper',
       type: 'paper',
-      title: 'Adaptive INT8 Calibration under Non-Stationary Sensor Drift',
-      venue_or_number: 'IEEE Embedded Systems Letters',
+      title: 'CFD-Based Thermal Management Optimization of Hybrid Air-Liquid Cooling Systems for Data Centers',
+      venue_or_number: 'Applied Thermal Engineering (SCIE) · DOI: 10.1016/j.applthermaleng.2025.124',
       status: 'registered',
       author_role: '제1저자',
-      url: 'https://ieeexplore.ieee.org',
-      published_at: '2026-08-14',
+      url: 'https://www.sciencedirect.com',
+      published_at: '2025-11-12',
       is_public: true,
       updated_at: now,
     },
     {
-      id: 'pub-2026-internal-patent',
+      id: 'pub-2024-kci-paper',
+      type: 'paper',
+      title: '저GWP 냉매(R-454B) 적용 히트펌프 칠러의 부분부하 COP 향상 특성 연구',
+      venue_or_number: '대한설비공학회 논문집 (KCI) · Vol. 36, No. 6',
+      status: 'registered',
+      author_role: '공저자',
+      url: '',
+      published_at: '2024-06-20',
+      is_public: true,
+      updated_at: now,
+    },
+    {
+      id: 'pub-2026-internal-idf',
       type: 'patent',
-      title: '[사내 직무발명] 차세대 제어기 이상 징후 사전 격리 프로토콜',
-      venue_or_number: 'INTERNAL-IDF-2026-088',
+      title: '[사내 직무발명] 2-Phase 액침냉각 모듈 응축 코일 압력 균형 구조',
+      venue_or_number: 'INTERNAL-IDF-2026-042',
       status: 'submitted',
       author_role: '주발명자',
       url: '',
-      published_at: '2026-11-30',
+      published_at: '2026-11-28',
       is_public: false,
       updated_at: now,
     },
@@ -429,45 +465,57 @@ export function buildSampleCvSeedData(): Omit<FullBackupPayload, 'exported_at' |
       name: 'OPIc (English)',
       issuer: 'ACTFL',
       score_or_grade: 'IH',
-      acquired_at: '2025-05-18',
-      expires_at: '2027-05-18',
-      cert_no: 'OP-2025-88412',
+      acquired_at: '2026-02-05',
+      expires_at: '2028-02-05',
+      cert_no: 'OP-2026-88412',
       is_public: true,
       updated_at: now,
     },
     {
-      id: 'cred-toeic-expiring',
+      id: 'cred-toeic',
       type: 'english',
       name: 'TOEIC',
-      issuer: 'ETS / YBM',
+      issuer: 'ETS',
       score_or_grade: '915',
-      acquired_at: '2025-02-10',
-      expires_at: '2027-02-10',
+      acquired_at: '2025-05-18',
+      expires_at: '2027-05-18',
       cert_no: 'TC-2025-44109',
       is_public: true,
       updated_at: now,
     },
     {
-      id: 'cred-cka',
+      id: 'cred-hvac-eng',
       type: 'cert',
-      name: '정보처리기사',
+      name: '공조냉동기계기사',
       issuer: '한국산업인력공단',
-      score_or_grade: '최종 합격',
-      acquired_at: '2026-06-12',
+      score_or_grade: '취득',
+      acquired_at: '2020-11-15',
       expires_at: '',
-      cert_no: '26201048291A',
+      cert_no: '20201115482A',
       is_public: true,
       updated_at: now,
     },
     {
-      id: 'cred-adsp',
+      id: 'cred-energy-eng',
       type: 'cert',
-      name: 'SQLD (SQL 개발자)',
-      issuer: '한국데이터산업진흥원',
-      score_or_grade: '자격 취득',
-      acquired_at: '2026-03-20',
+      name: '에너지관리기사',
+      issuer: '한국산업인력공단',
+      score_or_grade: '취득',
+      acquired_at: '2022-06-10',
       expires_at: '',
-      cert_no: 'SQLD-0541928',
+      cert_no: '22200610193B',
+      is_public: true,
+      updated_at: now,
+    },
+    {
+      id: 'cred-mech-eng',
+      type: 'cert',
+      name: '일반기계기사',
+      issuer: '한국산업인력공단',
+      score_or_grade: '취득',
+      acquired_at: '2019-08-20',
+      expires_at: '',
+      cert_no: '19200820771C',
       is_public: true,
       updated_at: now,
     },
@@ -475,33 +523,24 @@ export function buildSampleCvSeedData(): Omit<FullBackupPayload, 'exported_at' |
 
   const goals: Goal[] = [
     {
-      id: 'goal-2027-q1-patent',
+      id: 'goal-2027-q1-immersion',
       category: 'patent',
-      title: '엣지 동적 배치 스케줄링 알고리즘 해외 PCT 특허 출원',
+      title: '데이터센터 2-Phase 액침냉각 열교환 모듈 구조 특허 출원',
       target_quarter: '2027-Q1',
       status: 'in_progress',
+      note: 'CFD 열해석 검증 완료 · 직무발명 명세서 작성 중',
       promoted_ref_id: '',
       promoted_collection: '',
       is_public: true,
       updated_at: now,
     },
     {
-      id: 'goal-2027-q1-english',
-      category: 'english',
-      title: 'OPIc AL 등급 갱신 취득',
-      target_quarter: '2027-Q1',
-      status: 'planned',
-      promoted_ref_id: '',
-      promoted_collection: '',
-      is_public: true,
-      updated_at: now,
-    },
-    {
-      id: 'goal-2027-q2-paper',
-      category: 'paper',
-      title: '실시간 HIL 병렬 검증 아키텍처 국제 학회(ICRA/IROS) 워크숍 논문 투고',
+      id: 'goal-2027-q2-pe',
+      category: 'cert',
+      title: '건축기계설비기술사 최종 취득',
       target_quarter: '2027-Q2',
       status: 'planned',
+      note: '1차 필기 합격 완료 · 2차 구술 면접 대비',
       promoted_ref_id: '',
       promoted_collection: '',
       is_public: true,
@@ -511,25 +550,27 @@ export function buildSampleCvSeedData(): Omit<FullBackupPayload, 'exported_at' |
 
   const blog_posts: BlogPost[] = [
     {
-      id: 'blog-1',
-      title: 'TensorRT INT8 양자화 시 정확도 손실을 1% 미만으로 줄인 실전 캘리브레이션 기록',
+      id: 'blog-cfd-dc',
+      title: 'ANSYS Fluent로 40kW AI 데이터센터 서버룸 열재순환(Hot Spot) 잡기',
       url: 'https://velog.io',
-      platform: 'Velog',
-      published_at: '2026-11-12',
-      tags: ['TensorRT', 'INT8', 'Edge AI'],
-      summary: '비정상 분포 센서 입력에서 MinMax 대신 Entropy 캘리브레이터를 튜닝해 정확도와 레이턴시를 동시에 잡은 실험 정리.',
-      project_id: 'proj-2026-q4-edge-runtime',
+      platform: 'Tech Blog',
+      published_at: '2026-11-08',
+      tags: ['ANSYS Fluent', 'CFD', 'Data Center', 'HVAC'],
+      summary:
+        '다공성 매질(Porous Jump) 모델로 서버 랙 압력손실을 근사하고 블랭킹 패널 유무에 따른 상부 온도장 변화를 비교 정리했습니다.',
+      project_id: 'proj-2026-q4-dc-hybrid',
       updated_at: now,
     },
     {
-      id: 'blog-2',
-      title: 'Docker 기반 HIL 병렬 회귀 테스트 파이프라인을 8배 빠르게 만든 아키텍처 메모',
+      id: 'blog-oac-enthalpy',
+      title: '클린룸 외조기(OAC) 외기 엔탈피 제어로 하절기 재열 에너지 20% 줄인 실무 기록',
       url: 'https://velog.io',
-      platform: 'Velog',
-      published_at: '2026-08-29',
-      tags: ['Docker', 'CI/CD', 'Simulation'],
-      summary: '라이선스 병목 회피와 시나리오 샤딩으로 야간 9시간 배치를 70분대로 단축한 구현 패턴을 공유합니다.',
-      project_id: 'proj-2026-q3-sim-pipeline',
+      platform: 'Tech Blog',
+      published_at: '2026-08-25',
+      tags: ['OAC', 'Cleanroom', 'BACnet', 'Energy'],
+      summary:
+        '습공기선도 기반 노점 제어 포인트 선정과 환절기 댐퍼 헌팅을 줄인 피드포워드 시퀀스 설계 경험을 공유합니다.',
+      project_id: 'proj-2026-q3-cleanroom-oac',
       updated_at: now,
     },
   ];
@@ -537,6 +578,7 @@ export function buildSampleCvSeedData(): Omit<FullBackupPayload, 'exported_at' |
   return {
     profile,
     projects,
+    project_photos: [],
     project_reviews,
     skills,
     publications_patents,

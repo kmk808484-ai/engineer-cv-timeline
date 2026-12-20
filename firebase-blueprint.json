@@ -1,20 +1,24 @@
 {
   "entities": {
     "Profile": {
-      "title": "Engineer Profile",
-      "description": "Public static profile summary shown in the left fixed sidebar and CV header.",
+      "title": "Engineer Profile & Theme Config",
+      "description": "Public engineer profile, hero headline, avatar, and runtime typography/RGB theme configuration.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "maxLength": 100 },
         "role": { "type": "string", "maxLength": 120 },
-        "bio": { "type": "string", "maxLength": 500 },
+        "headline": { "type": "string", "maxLength": 240 },
+        "bio": { "type": "string", "maxLength": 600 },
+        "years_exp": { "type": "string", "maxLength": 40 },
         "email": { "type": "string", "maxLength": 120 },
         "github_url": { "type": "string", "maxLength": 300 },
         "blog_url": { "type": "string", "maxLength": 300 },
         "location": { "type": "string", "maxLength": 100 },
+        "avatar_url": { "type": "string", "maxLength": 250000 },
+        "theme_config": { "type": "object" },
         "updated_at": { "type": "string", "maxLength": 40 }
       },
-      "required": ["name", "role", "updated_at"]
+      "required": ["name", "role", "headline", "bio", "years_exp", "email", "github_url", "blog_url", "location", "avatar_url", "theme_config", "updated_at"]
     },
     "Project": {
       "title": "Quarterly Project",
@@ -34,6 +38,19 @@
       },
       "required": ["title", "quarter", "status", "summary_public", "impact_public", "role", "skill_ids", "is_public", "created_at", "updated_at"]
     },
+    "ProjectPhoto": {
+      "title": "Project Attachment Photo",
+      "description": "Compressed CFD, facility, or drawing photo attached to a project for gallery and lightbox viewing.",
+      "type": "object",
+      "properties": {
+        "project_id": { "type": "string", "maxLength": 100 },
+        "data_url": { "type": "string", "maxLength": 600000 },
+        "caption": { "type": "string", "maxLength": 200 },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["project_id", "data_url", "caption", "is_public", "created_at"]
+    },
     "ProjectReview": {
       "title": "Confidential Project Review",
       "description": "1:1 private performance review metrics and notes linked to a project (owner-only).",
@@ -47,16 +64,16 @@
         "manager_note": { "type": "string", "maxLength": 2000 },
         "updated_at": { "type": "string", "maxLength": 40 }
       },
-      "required": ["project_id", "kpi_target", "kpi_actual", "contribution_pct", "updated_at"]
+      "required": ["project_id", "kpi_target", "kpi_actual", "contribution_pct", "troubleshooting", "manager_note", "updated_at"]
     },
     "Skill": {
       "title": "Software & Technical Skill",
       "description": "Technical skill entry displayed in the matrix and linked to projects.",
       "type": "object",
       "properties": {
-        "category": { "type": "string", "enum": ["SW", "언어", "프레임워크", "툴"] },
+        "category": { "type": "string" },
         "name": { "type": "string", "maxLength": 80 },
-        "level": { "type": "number", "minimum": 1, "maximum": 4 },
+        "level": { "type": "integer", "minimum": 1, "maximum": 4 },
         "last_used_quarter": { "type": "string", "pattern": "^[0-9]{4}-Q[1-4]$", "maxLength": 10 },
         "updated_at": { "type": "string", "maxLength": 40 }
       },
@@ -77,7 +94,7 @@
         "is_public": { "type": "boolean" },
         "updated_at": { "type": "string", "maxLength": 40 }
       },
-      "required": ["type", "title", "venue_or_number", "status", "author_role", "published_at", "is_public", "updated_at"]
+      "required": ["type", "title", "venue_or_number", "status", "author_role", "url", "published_at", "is_public", "updated_at"]
     },
     "Credential": {
       "title": "Certification or English Score",
@@ -94,7 +111,7 @@
         "is_public": { "type": "boolean" },
         "updated_at": { "type": "string", "maxLength": 40 }
       },
-      "required": ["type", "name", "issuer", "score_or_grade", "acquired_at", "is_public", "updated_at"]
+      "required": ["type", "name", "issuer", "score_or_grade", "acquired_at", "expires_at", "cert_no", "is_public", "updated_at"]
     },
     "Goal": {
       "title": "Planned Roadmap Goal",
@@ -105,12 +122,13 @@
         "title": { "type": "string", "maxLength": 240 },
         "target_quarter": { "type": "string", "pattern": "^[0-9]{4}-Q[1-4]$", "maxLength": 10 },
         "status": { "type": "string", "enum": ["planned", "in_progress", "achieved"] },
+        "note": { "type": "string", "maxLength": 500 },
         "promoted_ref_id": { "type": "string", "maxLength": 120 },
         "promoted_collection": { "type": "string", "maxLength": 60 },
         "is_public": { "type": "boolean" },
         "updated_at": { "type": "string", "maxLength": 40 }
       },
-      "required": ["category", "title", "target_quarter", "status", "is_public", "updated_at"]
+      "required": ["category", "title", "target_quarter", "status", "note", "promoted_ref_id", "promoted_collection", "is_public", "updated_at"]
     },
     "BlogPost": {
       "title": "Technical Blog Post",
@@ -126,17 +144,21 @@
         "project_id": { "type": "string", "maxLength": 100 },
         "updated_at": { "type": "string", "maxLength": 40 }
       },
-      "required": ["title", "url", "platform", "published_at", "tags", "summary", "updated_at"]
+      "required": ["title", "url", "platform", "published_at", "tags", "summary", "project_id", "updated_at"]
     }
   },
   "firestore": {
     "/profile/{profileId}": {
       "schema": "Profile",
-      "description": "Engineer public profile metadata (singleton document 'main')."
+      "description": "Engineer public profile, avatar, and runtime theme config (singleton doc 'main')."
     },
     "/projects/{projectId}": {
       "schema": "Project",
       "description": "Quarterly engineering projects shown in the linear timeline."
+    },
+    "/project_photos/{photoId}": {
+      "schema": "ProjectPhoto",
+      "description": "CFD, facility, and drawing photos attached to projects."
     },
     "/project_reviews/{projectId}": {
       "schema": "ProjectReview",
@@ -144,7 +166,7 @@
     },
     "/skills/{skillId}": {
       "schema": "Skill",
-      "description": "Software, language, framework, and tool proficiency matrix."
+      "description": "HVAC and engineering software/technical proficiency matrix."
     },
     "/publications_patents/{itemId}": {
       "schema": "PublicationPatent",

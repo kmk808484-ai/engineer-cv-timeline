@@ -1,24 +1,26 @@
 rules_version = '2';
 
-// Assumed Data Model (per firebase-blueprint.json & cv_c specification):
-// - /profile/main: { name: string<=100, role: string<=120, bio: string<=500, email: email<=120|'', github_url: url<=300|'', blog_url: url<=300|'', location: string<=100, updated_at: string<=40 }
-// - /projects/{projectId}: { title: string<=200, quarter: YYYY-Q[1-4], status: 'active'|'done', summary_public: string<=2000, impact_public: string<=2000, role: string<=120, skill_ids: unique list<=30, is_public: bool, created_at: string<=40 (immutable), updated_at: string<=40 }
-// - /project_reviews/{projectId}: { project_id: string==projectId<=100, kpi_target: string<=1000, kpi_actual: string<=1000, contribution_pct: number 0..100, troubleshooting: string<=3000, manager_note: string<=2000, updated_at: string<=40 }
-// - /skills/{skillId}: { category: 'SW'|'언어'|'프레임워크'|'툴', name: string<=80, level: number 1..4, last_used_quarter: YYYY-Q[1-4], updated_at: string<=40 }
-// - /publications_patents/{itemId}: { type: 'paper'|'patent', title: string<=300, venue_or_number: string<=200, status: 'submitted'|'pending'|'registered', author_role: string<=100, url: url<=500|'', published_at: YYYY-MM-DD, is_public: bool, updated_at: string<=40 }
-// - /credentials/{credentialId}: { type: 'cert'|'english', name: string<=160, issuer: string<=160, score_or_grade: string<=80, acquired_at: YYYY-MM-DD, expires_at: YYYY-MM-DD|'', cert_no: string<=100, is_public: bool, updated_at: string<=40 }
-// - /goals/{goalId}: { category: 'paper'|'patent'|'cert'|'english'|'project', title: string<=240, target_quarter: YYYY-Q[1-4], status: 'planned'|'in_progress'|'achieved', promoted_ref_id: string<=120, promoted_collection: string<=60, is_public: bool, updated_at: string<=40 }
-// - /blog_posts/{postId}: { title: string<=240, url: http(s) url<=500, platform: string<=80, published_at: YYYY-MM-DD, tags: list<=15, summary: string<=1000, project_id: string<=100, updated_at: string<=40 }
+// Assumed Data Model (per firebase-blueprint.json & antigravity_cv_spec.md):
+// - /profile/main: { name: string<=100, role: string<=120, headline: string<=240, bio: string<=600, years_exp: string<=40, email: email<=120|'', github_url: url<=300|'', blog_url: url<=300|'', location: string<=100, avatar_url: imageDataOrUrl<=250000|'', theme_config: strict map, updated_at: string 1..40 }
+// - /projects/{projectId}: { title: string<=200, quarter: YYYY-Q[1-4], status: 'active'|'done', summary_public: string<=2000, impact_public: string<=2000, role: string<=120, skill_ids: unique list<=30, is_public: bool, created_at: string 1..40 (immutable), updated_at: string 1..40 }
+// - /project_photos/{photoId}: { project_id: string 1..100 (parent existsAfter), data_url: imageDataOrUrl 1..600000, caption: string<=200, is_public: bool, created_at: string 1..40 (immutable) }
+// - /project_reviews/{projectId}: { project_id: string==projectId<=100 (parent existsAfter), kpi_target: string<=1000, kpi_actual: string<=1000, contribution_pct: number 0..100, troubleshooting: string<=3000, manager_note: string<=2000, updated_at: string 1..40 }
+// - /skills/{skillId}: { category: enum (HVAC & general), name: string<=80, level: int 1..4, last_used_quarter: YYYY-Q[1-4], updated_at: string 1..40 }
+// - /publications_patents/{itemId}: { type: 'paper'|'patent', title: string<=300, venue_or_number: string<=200, status: 'submitted'|'pending'|'registered', author_role: string<=100, url: url<=500|'', published_at: YYYY-MM-DD, is_public: bool, updated_at: string 1..40 }
+// - /credentials/{credentialId}: { type: 'cert'|'english', name: string<=160, issuer: string<=160, score_or_grade: string<=80, acquired_at: YYYY-MM-DD, expires_at: YYYY-MM-DD|'', cert_no: string<=100, is_public: bool, updated_at: string 1..40 }
+// - /goals/{goalId}: { category: 'paper'|'patent'|'cert'|'english'|'project', title: string<=240, target_quarter: YYYY-Q[1-4], status: 'planned'|'in_progress'|'achieved', note: string<=500, promoted_ref_id: string<=120, promoted_collection: enum, is_public: bool, updated_at: string 1..40 }
+// - /blog_posts/{postId}: { title: string<=240, url: http(s) url<=500, platform: string<=80, published_at: YYYY-MM-DD, tags: list<=15, summary: string<=1000, project_id: string<=100, updated_at: string 1..40 }
 //
-// Access Matrix (Single-Owner Public CV + Confidential Review Mode):
-// - /profile/{profileId}: get: public (profileId == 'main' only) or Admin; list: Admin only; create/update/delete: Admin only (profileId == 'main').
-// - /projects/{projectId}: get/list: resource.data.is_public == true or Admin (matches client where('is_public', '==', true)); create/update/delete: Admin only (created_at immutable on update).
-// - /project_reviews/{projectId}: get/list/create/update/delete: Admin ONLY (zero access for unauthenticated/non-admin users; project_id == projectId).
-// - /skills/{skillId}: get/list: public (explicitly requested public CV technical catalog); create/update/delete: Admin only.
-// - /publications_patents/{itemId}: get/list: resource.data.is_public == true or Admin (hides confidential internal inventions); create/update/delete: Admin only.
-// - /credentials/{credentialId}: get/list: resource.data.is_public == true or Admin; create/update/delete: Admin only.
-// - /goals/{goalId}: get/list: resource.data.is_public == true or Admin; create/update/delete: Admin only.
-// - /blog_posts/{postId}: get/list: public (explicitly requested public external blog links); create/update/delete: Admin only.
+// Access Matrix (Single-Owner Public HVAC CV + Inline Editor & Confidential Review Mode):
+// - /profile/{profileId}: get: profileId == 'main' or Admin; list: Admin only; create/update/delete: Admin only (profileId == 'main').
+// - /projects/{projectId}: get: Admin or (resource != null && is_public == true); list: Admin or is_public == true; create/update/delete: Admin only (created_at immutable).
+// - /project_photos/{photoId}: get: Admin or (resource != null && is_public == true); list: Admin or is_public == true; create/update/delete: Admin only (project_id & created_at immutable, parent project verified on create).
+// - /project_reviews/{projectId}: get/list/create/update/delete: Admin ONLY (zero access for unauthenticated/non-admin callers; project_id == projectId, parent project verified on create).
+// - /skills/{skillId}: get/list: public (explicitly requested public CV SW matrix); create/update/delete: Admin only.
+// - /publications_patents/{itemId}: get/list: Admin or is_public == true; create/update/delete: Admin only.
+// - /credentials/{credentialId}: get/list: Admin or is_public == true; create/update/delete: Admin only.
+// - /goals/{goalId}: get/list: Admin or is_public == true; create/update/delete: Admin only.
+// - /blog_posts/{postId}: get/list: public (explicitly requested public technical blog archive); create/update/delete: Admin only.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -28,6 +30,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return isAuthenticated()
+        && 'email' in request.auth.token
+        && 'email_verified' in request.auth.token
         && request.auth.token.email == 'kmk3467@gmail.com'
         && request.auth.token.email_verified == true;
     }
@@ -59,6 +63,19 @@ service cloud.firestore {
       return url is string && (url == '' || isValidUrl(url, maxLen));
     }
 
+    function isValidImageSource(val, maxLen) {
+      return val is string
+        && val.size() > 0
+        && val.size() <= maxLen
+        && (val.matches("^https://.*")
+          || val.matches("^http://.*")
+          || val.matches("^data:image/(jpeg|jpg|png|webp);base64,.*"));
+    }
+
+    function isOptionalImageSource(val, maxLen) {
+      return val is string && (val == '' || isValidImageSource(val, maxLen));
+    }
+
     function isOptionalEmail(email) {
       return email is string
         && (email == ''
@@ -66,21 +83,49 @@ service cloud.firestore {
             && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$")));
     }
 
+    function isValidThemeConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll([
+          'rgb', 'headingFont', 'headingScale', 'bodyFont', 'bodySize', 'monoFont', 'monoSize'
+        ])
+        && cfg.keys().hasOnly([
+          'rgb', 'headingFont', 'headingScale', 'bodyFont', 'bodySize', 'monoFont', 'monoSize'
+        ])
+        && cfg.rgb is map
+        && cfg.rgb.keys().hasAll(['r', 'g', 'b'])
+        && cfg.rgb.keys().hasOnly(['r', 'g', 'b'])
+        && cfg.rgb.r is int && cfg.rgb.r >= 0 && cfg.rgb.r <= 255
+        && cfg.rgb.g is int && cfg.rgb.g >= 0 && cfg.rgb.g <= 255
+        && cfg.rgb.b is int && cfg.rgb.b >= 0 && cfg.rgb.b <= 255
+        && cfg.headingFont in ['noto', 'ibm', 'noto_serif', 'gowun', 'nanum', 'jetbrains']
+        && cfg.headingScale is number && cfg.headingScale >= 0.85 && cfg.headingScale <= 1.2
+        && cfg.bodyFont in ['noto', 'ibm', 'nanum', 'gowun']
+        && cfg.bodySize is int && cfg.bodySize >= 13 && cfg.bodySize <= 18
+        && cfg.monoFont in ['jetbrains', 'ibm_mono', 'space', 'inherit']
+        && cfg.monoSize is int && cfg.monoSize >= 11 && cfg.monoSize <= 15;
+    }
+
     function isValidProfile(data) {
       return data.keys().hasAll([
-          'name', 'role', 'bio', 'email', 'github_url', 'blog_url', 'location', 'updated_at'
+          'name', 'role', 'headline', 'bio', 'years_exp', 'email',
+          'github_url', 'blog_url', 'location', 'avatar_url', 'theme_config', 'updated_at'
         ])
         && data.keys().hasOnly([
-          'name', 'role', 'bio', 'email', 'github_url', 'blog_url', 'location', 'updated_at'
+          'name', 'role', 'headline', 'bio', 'years_exp', 'email',
+          'github_url', 'blog_url', 'location', 'avatar_url', 'theme_config', 'updated_at'
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && data.role is string && data.role.size() >= 1 && data.role.size() <= 120
-        && data.bio is string && data.bio.size() <= 500
+        && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 240
+        && data.bio is string && data.bio.size() <= 600
+        && data.years_exp is string && data.years_exp.size() <= 40
         && isOptionalEmail(data.email)
         && isOptionalUrl(data.github_url, 300)
         && isOptionalUrl(data.blog_url, 300)
         && data.location is string && data.location.size() <= 100
-        && data.updated_at is string && data.updated_at.size() <= 40;
+        && isOptionalImageSource(data.avatar_url, 250000)
+        && isValidThemeConfig(data.theme_config)
+        && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
     }
 
     function isValidProject(data) {
@@ -103,6 +148,20 @@ service cloud.firestore {
         && data.is_public is bool
         && data.created_at is string && data.created_at.size() >= 1 && data.created_at.size() <= 40
         && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
+    }
+
+    function isValidProjectPhoto(data) {
+      return data.keys().hasAll([
+          'project_id', 'data_url', 'caption', 'is_public', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'project_id', 'data_url', 'caption', 'is_public', 'created_at'
+        ])
+        && data.project_id is string && data.project_id.size() >= 1 && data.project_id.size() <= 100
+        && isValidImageSource(data.data_url, 600000)
+        && data.caption is string && data.caption.size() <= 200
+        && data.is_public is bool
+        && data.created_at is string && data.created_at.size() >= 1 && data.created_at.size() <= 40;
     }
 
     function isValidProjectReview(data, projectId) {
@@ -133,9 +192,12 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'category', 'name', 'level', 'last_used_quarter', 'updated_at'
         ])
-        && data.category in ['SW', '언어', '프레임워크', '툴']
+        && data.category in [
+          '열유체 · 에너지 해석 SW', '설계 · BIM · CAD', '제어 · 데이터 · 계측',
+          'SW', '언어', '프레임워크', '툴'
+        ]
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
-        && data.level is number && data.level >= 1 && data.level <= 4
+        && data.level is int && data.level >= 1 && data.level <= 4
         && isValidQuarter(data.last_used_quarter)
         && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 40;
     }
@@ -182,17 +244,18 @@ service cloud.firestore {
 
     function isValidGoal(data) {
       return data.keys().hasAll([
-          'category', 'title', 'target_quarter', 'status',
+          'category', 'title', 'target_quarter', 'status', 'note',
           'promoted_ref_id', 'promoted_collection', 'is_public', 'updated_at'
         ])
         && data.keys().hasOnly([
-          'category', 'title', 'target_quarter', 'status',
+          'category', 'title', 'target_quarter', 'status', 'note',
           'promoted_ref_id', 'promoted_collection', 'is_public', 'updated_at'
         ])
         && data.category in ['paper', 'patent', 'cert', 'english', 'project']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && isValidQuarter(data.target_quarter)
         && data.status in ['planned', 'in_progress', 'achieved']
+        && data.note is string && data.note.size() <= 500
         && data.promoted_ref_id is string && data.promoted_ref_id.size() <= 120
         && data.promoted_collection is string
         && data.promoted_collection in ['', 'publications_patents', 'credentials', 'projects']
@@ -220,14 +283,15 @@ service cloud.firestore {
     }
 
     match /profile/{profileId} {
-      allow get: if profileId == 'main' || isAdmin();
+      allow get: if isAdmin() || profileId == 'main';
       allow list: if isAdmin();
       allow create, update: if isAdmin() && profileId == 'main' && isValidProfile(request.resource.data);
       allow delete: if isAdmin() && profileId == 'main';
     }
 
     match /projects/{projectId} {
-      allow get, list: if resource.data.is_public == true || isAdmin();
+      allow get: if isAdmin() || (resource != null && resource.data.get('is_public', false) == true);
+      allow list: if isAdmin() || resource.data.is_public == true;
       allow create: if isAdmin() && isValidProject(request.resource.data);
       allow update: if isAdmin()
         && isValidProject(request.resource.data)
@@ -235,9 +299,23 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /project_photos/{photoId} {
+      allow get: if isAdmin() || (resource != null && resource.data.get('is_public', false) == true);
+      allow list: if isAdmin() || resource.data.is_public == true;
+      allow create: if isAdmin()
+        && isValidProjectPhoto(request.resource.data)
+        && existsAfter(/databases/$(database)/documents/projects/$(request.resource.data.project_id));
+      allow update: if isAdmin()
+        && isValidProjectPhoto(request.resource.data)
+        && areImmutableFieldsUnchanged(['project_id', 'created_at']);
+      allow delete: if isAdmin();
+    }
+
     match /project_reviews/{projectId} {
       allow get, list: if isAdmin();
-      allow create: if isAdmin() && isValidProjectReview(request.resource.data, projectId);
+      allow create: if isAdmin()
+        && isValidProjectReview(request.resource.data, projectId)
+        && existsAfter(/databases/$(database)/documents/projects/$(projectId));
       allow update: if isAdmin()
         && isValidProjectReview(request.resource.data, projectId)
         && areImmutableFieldsUnchanged(['project_id']);
@@ -251,19 +329,22 @@ service cloud.firestore {
     }
 
     match /publications_patents/{itemId} {
-      allow get, list: if resource.data.is_public == true || isAdmin();
+      allow get: if isAdmin() || (resource != null && resource.data.get('is_public', false) == true);
+      allow list: if isAdmin() || resource.data.is_public == true;
       allow create, update: if isAdmin() && isValidPublicationPatent(request.resource.data);
       allow delete: if isAdmin();
     }
 
     match /credentials/{credentialId} {
-      allow get, list: if resource.data.is_public == true || isAdmin();
+      allow get: if isAdmin() || (resource != null && resource.data.get('is_public', false) == true);
+      allow list: if isAdmin() || resource.data.is_public == true;
       allow create, update: if isAdmin() && isValidCredential(request.resource.data);
       allow delete: if isAdmin();
     }
 
     match /goals/{goalId} {
-      allow get, list: if resource.data.is_public == true || isAdmin();
+      allow get: if isAdmin() || (resource != null && resource.data.get('is_public', false) == true);
+      allow list: if isAdmin() || resource.data.is_public == true;
       allow create, update: if isAdmin() && isValidGoal(request.resource.data);
       allow delete: if isAdmin();
     }

@@ -182,11 +182,15 @@ export function AdminDashboard() {
   const [prof, setProf] = useState<Omit<Profile, 'updated_at'>>({
     name: DEFAULT_PROFILE.name,
     role: DEFAULT_PROFILE.role,
+    headline: DEFAULT_PROFILE.headline,
     bio: DEFAULT_PROFILE.bio,
+    years_exp: DEFAULT_PROFILE.years_exp,
     email: DEFAULT_PROFILE.email,
     github_url: DEFAULT_PROFILE.github_url,
     blog_url: DEFAULT_PROFILE.blog_url,
     location: DEFAULT_PROFILE.location,
+    avatar_url: DEFAULT_PROFILE.avatar_url,
+    theme_config: DEFAULT_PROFILE.theme_config,
   });
 
   const showNotice = (kind: 'ok' | 'err', text: string) => {
@@ -203,11 +207,15 @@ export function AdminDashboard() {
         setProf({
           name: data.profile.name,
           role: data.profile.role,
+          headline: data.profile.headline || DEFAULT_PROFILE.headline,
           bio: data.profile.bio || '',
+          years_exp: data.profile.years_exp || DEFAULT_PROFILE.years_exp,
           email: data.profile.email || '',
           github_url: data.profile.github_url || '',
           blog_url: data.profile.blog_url || '',
           location: data.profile.location || '',
+          avatar_url: data.profile.avatar_url || '',
+          theme_config: data.profile.theme_config || DEFAULT_PROFILE.theme_config,
         });
       }
     } catch (err) {
@@ -365,6 +373,7 @@ export function AdminDashboard() {
         title: goalTitle,
         target_quarter: goalQuarter,
         status: goalStatus,
+        note: '',
         is_public: goalIsPublic,
         promoted_ref_id: goalPromotedRefId,
         promoted_collection: goalPromotedCol,

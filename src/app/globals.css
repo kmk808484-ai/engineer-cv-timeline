@@ -1,25 +1,46 @@
 @import "tailwindcss";
 
 :root {
-  --paper: #F8FAFC;
-  --band: #FFFFFF;
-  --sidebar: #F1F5F9;
-  --ink: #0F172A;
-  --ink2: #334155;
-  --mute: #475569;
-  --hair: #CBD5E1;
-  --accent: #0D9488;
-  --accent-text: #0F6B63;
-  --accent-bg: #F0FDFA;
-  --accent-2: #4F46E5;
-  --accent-2-text: #3730A3;
-  --accent-2-bg: #EEF2FF;
+  /* 확정 사이드바 컬러 (딥 슬레이트 틸) */
+  --bg-sidebar: rgb(43, 81, 78); /* #2B514E */
+  --sidebar-text: #F8FAFC;
+  --sidebar-muted: rgba(226, 238, 255, 0.78);
+  --sidebar-border: rgba(255, 255, 255, 0.16);
+  --sidebar-pill: rgba(255, 255, 255, 0.14);
+
+  /* 메인 서피스 및 포인트 */
+  --bg-page: #F5F8FC;
+  --bg-surface: #FFFFFF;
+  --bg-surface-hover: #F8FBFF;
+  --bg-pill: #E4ECF7;
+  --bg-pill-active: #2563EB;
+  --text-pill-active: #FFFFFF;
+  --text-primary: #13294B;
+  --text-secondary: #334E68;
+  --text-muted: #627D98;
+  --border-color: #D9E2EC;
+  --accent: #2563EB;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --accent-text: #1D4ED8;
+  --review-bg: #F0FDFA;
+  --review-border: #0D9488;
+  --review-text: #0F766E;
+
+  /* 요소별 동적 타이포그래피 (설정 모드에서 DB 연동) */
+  --font-heading: 'Noto Sans KR', 'Inter', sans-serif;
+  --font-body: 'Noto Sans KR', 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --heading-scale: 1;
+  --body-size: 15px;
+  --mono-size: 12px;
 }
 
 @layer base {
   html {
-    background: var(--paper);
-    color: var(--ink);
+    background: var(--bg-page);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    font-size: var(--body-size);
     scroll-behavior: smooth;
     word-break: keep-all;
     overflow-wrap: break-word;
@@ -27,13 +48,17 @@
   }
 
   body {
-    background: var(--paper);
-    color: var(--ink);
-    font-family: 'Noto Sans KR', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg-page);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+  }
+
+  h1, h2, h3, h4, .font-heading {
+    font-family: var(--font-heading);
   }
 
   code, .font-mono {
-    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    font-family: var(--font-mono);
   }
 }
 
@@ -41,22 +66,40 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom crisp scrollbars for dense technical UI */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+.heading-scaled-xl {
+  font-family: var(--font-heading);
+  font-size: calc(clamp(1.65rem, 2.8vw, 2.25rem) * var(--heading-scale));
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
+.heading-scaled-lg {
+  font-family: var(--font-heading);
+  font-size: calc(1.25rem * var(--heading-scale));
 }
 
-::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+.heading-scaled-md {
+  font-family: var(--font-heading);
+  font-size: calc(1.05rem * var(--heading-scale));
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
+.mono-scaled {
+  font-family: var(--font-mono);
+  font-size: var(--mono-size);
+}
+
+/* 사이드바 기본 스크롤바 완전 숨김 */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* 히어로 블루프린트 도트 그리드 */
+.hero-blueprint {
+  background-color: var(--bg-page);
+  background-image: radial-gradient(#CBD8E8 1px, transparent 1px);
+  background-size: 18px 18px;
 }
 
 /* A4 Print Optimization (@media print) */
@@ -69,7 +112,7 @@
   html,
   body {
     background: #FFFFFF !important;
-    color: #0F172A !important;
+    color: #13294B !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
     font-size: 10.5pt !important;
@@ -84,6 +127,11 @@
     display: block !important;
   }
 
+  .hero-blueprint {
+    background: #FFFFFF !important;
+    background-image: none !important;
+  }
+
   .print-container {
     max-width: 100% !important;
     margin: 0 !important;
@@ -94,8 +142,7 @@
 
   .print-avoid-break,
   article,
-  tr,
-  section > div {
+  tr {
     break-inside: avoid;
     page-break-inside: avoid;
   }

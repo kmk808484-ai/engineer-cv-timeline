@@ -14,19 +14,42 @@ import {
   compareQuartersDesc,
   getTodayIso,
   buildSampleCvSeedData,
+  normalizeQuarter,
 } from './cv-utils';
-import type {
-  BlogPost,
-  Credential,
-  CvBundle,
-  FullBackupPayload,
-  Goal,
-  Profile,
-  Project,
-  ProjectReview,
-  PublicationPatent,
-  Skill,
+import { normalizeThemeConfig } from './theme';
+import {
+  DEFAULT_PROFILE,
+  type BlogPost,
+  type Credential,
+  type CvBundle,
+  type FullBackupPayload,
+  type Goal,
+  type Profile,
+  type Project,
+  type ProjectPhoto,
+  type ProjectReview,
+  type PublicationPatent,
+  type Skill,
+  type ThemeConfig,
 } from '@/types/cv';
+
+function hydrateProfile(raw: Partial<Profile> | null | undefined): Profile | null {
+  if (!raw) return null;
+  return {
+    name: raw.name || DEFAULT_PROFILE.name,
+    role: raw.role || DEFAULT_PROFILE.role,
+    headline: raw.headline || DEFAULT_PROFILE.headline,
+    bio: raw.bio ?? DEFAULT_PROFILE.bio,
+    years_exp: raw.years_exp || DEFAULT_PROFILE.years_exp,
+    email: raw.email ?? DEFAULT_PROFILE.email,
+    github_url: raw.github_url ?? '',
+    blog_url: raw.blog_url ?? '',
+    location: raw.location ?? DEFAULT_PROFILE.location,
+    avatar_url: raw.avatar_url ?? '',
+    theme_config: normalizeThemeConfig(raw.theme_config),
+    updated_at: raw.updated_at || '',
+  };
+}
 
 export async function fetchCvBundle(isOwner: boolean): Promise<CvBundle> {
   try {
@@ -37,6 +60,10 @@ export async function fetchCvBundle(isOwner: boolean): Promise<CvBundle> {
     const projectsQuery = isOwner
       ? collection(db, 'projects')
       : query(collection(db, 'projects'), where('is_public', '==', true));
+
+    const photosQuery = isOwner
+      ? collection(db, 'project_photos')
+      : query(collection(db, 'project_photos'), where('is_public', '==', true));
 
     const pubsQuery = isOwner
       ? collection(db, 'publications_patents')
@@ -53,6 +80,7 @@ export async function fetchCvBundle(isOwner: boolean): Promise<CvBundle> {
     const [
       profileSnap,
       projectsSnap,
+      photosSnap,
       skillsSnap,
       pubsSnap,
       credsSnap,
@@ -63,6 +91,9 @@ export async function fetchCvBundle(isOwner: boolean): Promise<CvBundle> {
       profilePromise,
       getDocs(projectsQuery).catch((err) =>
         handleFirestoreError(err, OperationType.LIST, 'projects')
+      ),
+      getDocs(photosQuery).catch((err) =>
+        handleFirestoreError(err, OperationType.LIST, 'project_photos')
       ),
       getDocs(collection(db, 'skills')).catch((err) =>
         handleFirestoreError(err, OperationType.LIST, 'skills')
@@ -86,7 +117,9 @@ export async function fetchCvBundle(isOwner: boolean): Promise<CvBundle> {
         : Promise.resolve(null),
     ]);
 
-    const profile = profileSnap.exists() ? (profileSnap.data() as Profile) : null;
+    const profile = profileSnap.exists()
+      ? hydrateProfile(profileSnap.data() as Partial<Profile>)
+      : null;
 
     const projects = projectsSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<Project, 'id'>) }))
@@ -95,6 +128,10 @@ export async function fetchCvBundle(isOwner: boolean): Promise<CvBundle> {
         if (qDiff !== 0) return qDiff;
         return (b.created_at || '').localeCompare(a.created_at || '');
       });
+
+    const project_photos = photosSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<ProjectPhoto, 'id'>) }))
+      .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
 
     const skills = skillsSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<Skill, 'id'>) }))
@@ -109,7 +146,21 @@ export async function fetchCvBundle(isOwner: boolean): Promise<CvBundle> {
       .sort((a, b) => (b.acquired_at || '').localeCompare(a.acquired_at || ''));
 
     const goals = goalsSnap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Goal, 'id'>) }))
+      .map((d) => {
+        const data = d.data() as Partial<Omit<Goal, 'id'>>;
+        return {
+          id: d.id,
+          category: data.category || 'project',
+          title: data.title || '',
+          target_quarter: data.target_quarter || '2027-Q1',
+          status: data.status || 'planned',
+          note: data.note || '',
+          promoted_ref_id: data.promoted_ref_id || '',
+          promoted_collection: data.promoted_collection || '',
+          is_public: data.is_public ?? true,
+          updated_at: data.updated_at || '',
+        } as Goal;
+      })
       .sort((a, b) => {
         const order = { in_progress: 0, planned: 1, achieved: 2 };
         const sDiff = order[a.status] - order[b.status];
@@ -131,6 +182,7 @@ export async function fetchCvBundle(isOwner: boolean): Promise<CvBundle> {
     return {
       profile,
       projects,
+      project_photos,
       reviews,
       skills,
       publications_patents,
@@ -157,16 +209,40 @@ export async function saveProfile(profile: Omit<Profile, 'updated_at'>): Promise
     await setDoc(doc(db, 'profile', 'main'), {
       name: profile.name.trim(),
       role: profile.role.trim(),
-      bio: profile.bio.trim(),
-      email: profile.email.trim(),
-      github_url: profile.github_url.trim(),
-      blog_url: profile.blog_url.trim(),
-      location: profile.location.trim(),
+      headline: (profile.headline || DEFAULT_PROFILE.headline).trim(),
+      bio: (profile.bio || '').trim(),
+      years_exp: (profile.years_exp || DEFAULT_PROFILE.years_exp).trim(),
+      email: (profile.email || '').trim(),
+      github_url: (profile.github_url || '').trim(),
+      blog_url: (profile.blog_url || '').trim(),
+      location: (profile.location || '').trim(),
+      avatar_url: (profile.avatar_url || '').trim(),
+      theme_config: normalizeThemeConfig(profile.theme_config),
       updated_at: now,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'profile/main');
   }
+}
+
+export async function saveThemeConfig(
+  currentProfile: Profile | null,
+  theme: ThemeConfig
+): Promise<void> {
+  const base = currentProfile || DEFAULT_PROFILE;
+  await saveProfile({
+    name: base.name,
+    role: base.role,
+    headline: base.headline,
+    bio: base.bio,
+    years_exp: base.years_exp,
+    email: base.email,
+    github_url: base.github_url,
+    blog_url: base.blog_url,
+    location: base.location,
+    avatar_url: base.avatar_url,
+    theme_config: normalizeThemeConfig(theme),
+  });
 }
 
 export async function saveProjectWithReview(
@@ -179,17 +255,18 @@ export async function saveProjectWithReview(
   const now = new Date().toISOString();
   const projectId = projectInput.id?.trim() || generateId('proj');
   const createdAt = projectInput.created_at || now;
+  const uniqueSkills = Array.from(new Set(projectInput.skill_ids || [])).slice(0, 30);
 
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'projects', projectId), {
       title: projectInput.title.trim(),
-      quarter: projectInput.quarter.trim(),
+      quarter: normalizeQuarter(projectInput.quarter),
       status: projectInput.status,
       summary_public: projectInput.summary_public.trim(),
       impact_public: projectInput.impact_public.trim(),
       role: projectInput.role.trim(),
-      skill_ids: projectInput.skill_ids || [],
+      skill_ids: uniqueSkills,
       is_public: Boolean(projectInput.is_public),
       created_at: createdAt,
       updated_at: now,
@@ -207,7 +284,7 @@ export async function saveProjectWithReview(
         project_id: projectId,
         kpi_target: reviewInput.kpi_target.trim(),
         kpi_actual: reviewInput.kpi_actual.trim(),
-        contribution_pct: Math.min(100, Math.max(0, Number(reviewInput.contribution_pct) || 0)),
+        contribution_pct: Math.min(100, Math.max(0, Math.round(Number(reviewInput.contribution_pct) || 0))),
         troubleshooting: reviewInput.troubleshooting.trim(),
         manager_note: reviewInput.manager_note.trim(),
         updated_at: now,
@@ -221,14 +298,70 @@ export async function saveProjectWithReview(
   }
 }
 
-export async function deleteProjectWithReview(projectId: string): Promise<void> {
+export async function saveProjectReviewOnly(
+  projectId: string,
+  reviewInput: Omit<ProjectReview, 'project_id' | 'updated_at'>
+): Promise<void> {
+  const now = new Date().toISOString();
+  try {
+    await setDoc(doc(db, 'project_reviews', projectId), {
+      project_id: projectId,
+      kpi_target: reviewInput.kpi_target.trim(),
+      kpi_actual: reviewInput.kpi_actual.trim(),
+      contribution_pct: Math.min(100, Math.max(0, Math.round(Number(reviewInput.contribution_pct) || 0))),
+      troubleshooting: reviewInput.troubleshooting.trim(),
+      manager_note: reviewInput.manager_note.trim(),
+      updated_at: now,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `project_reviews/${projectId}`);
+  }
+}
+
+export async function deleteProjectWithReview(
+  projectId: string,
+  photoIds: string[] = []
+): Promise<void> {
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'projects', projectId));
     batch.delete(doc(db, 'project_reviews', projectId));
+    for (const pid of photoIds) {
+      batch.delete(doc(db, 'project_photos', pid));
+    }
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `projects/${projectId}`);
+  }
+}
+
+export async function addProjectPhoto(input: {
+  project_id: string;
+  data_url: string;
+  caption: string;
+  is_public: boolean;
+}): Promise<string> {
+  const now = new Date().toISOString();
+  const id = generateId('photo');
+  try {
+    await setDoc(doc(db, 'project_photos', id), {
+      project_id: input.project_id,
+      data_url: input.data_url,
+      caption: input.caption.trim().slice(0, 200),
+      is_public: Boolean(input.is_public),
+      created_at: now,
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `project_photos/${id}`);
+  }
+}
+
+export async function deleteProjectPhoto(photoId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'project_photos', photoId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `project_photos/${photoId}`);
   }
 }
 
@@ -241,8 +374,8 @@ export async function saveSkill(
     await setDoc(doc(db, 'skills', id), {
       category: input.category,
       name: input.name.trim(),
-      level: Math.min(4, Math.max(1, Number(input.level) || 1)),
-      last_used_quarter: input.last_used_quarter.trim(),
+      level: Math.min(4, Math.max(1, Math.round(Number(input.level) || 1))),
+      last_used_quarter: normalizeQuarter(input.last_used_quarter),
       updated_at: now,
     });
     return id;
@@ -330,8 +463,9 @@ export async function saveGoal(
     await setDoc(doc(db, 'goals', id), {
       category: input.category,
       title: input.title.trim(),
-      target_quarter: input.target_quarter.trim(),
+      target_quarter: normalizeQuarter(input.target_quarter),
       status: input.status,
+      note: (input.note || '').trim(),
       promoted_ref_id: input.promoted_ref_id || '',
       promoted_collection: input.promoted_collection || '',
       is_public: Boolean(input.is_public),
@@ -351,10 +485,6 @@ export async function deleteGoal(id: string): Promise<void> {
   }
 }
 
-/**
- * One-click Goal -> Archive Promotion (atomic batch)
- * Prevents duplicate promotion by checking goal.promoted_ref_id.
- */
 export async function promoteGoalToArchive(
   goal: Goal
 ): Promise<{ targetCollection: string; createdId: string }> {
@@ -379,7 +509,7 @@ export async function promoteGoalToArchive(
       batch.set(doc(db, targetCollection, createdId), {
         type: goal.category,
         title: goal.title,
-        venue_or_number: '초안 (세부 정보 입력 필요)',
+        venue_or_number: goal.note || '세부 정보 입력 필요',
         status: goal.category === 'patent' ? 'pending' : 'submitted',
         author_role: goal.category === 'patent' ? '주발명자' : '제1저자',
         url: '',
@@ -393,8 +523,8 @@ export async function promoteGoalToArchive(
       batch.set(doc(db, targetCollection, createdId), {
         type: goal.category,
         name: goal.title,
-        issuer: '발급기관 입력 필요',
-        score_or_grade: '취득 완료 (점수/등급 입력)',
+        issuer: goal.note || '발급기관 입력 필요',
+        score_or_grade: '취득 완료',
         acquired_at: today,
         expires_at: '',
         cert_no: '',
@@ -406,10 +536,10 @@ export async function promoteGoalToArchive(
       createdId = generateId('proj');
       batch.set(doc(db, targetCollection, createdId), {
         title: goal.title,
-        quarter: goal.target_quarter,
+        quarter: normalizeQuarter(goal.target_quarter),
         status: 'active',
-        summary_public: '목표 로드맵에서 승격된 프로젝트 초안입니다. 세부 요약을 입력해 주세요.',
-        impact_public: '핵심 성과를 입력해 주세요.',
+        summary_public: goal.note || '목표 로드맵에서 이관된 프로젝트 초안입니다.',
+        impact_public: '주요 성과를 입력해 주세요.',
         role: '담당 엔지니어',
         skill_ids: [],
         is_public: goal.is_public,
@@ -421,8 +551,9 @@ export async function promoteGoalToArchive(
     batch.set(doc(db, 'goals', goal.id), {
       category: goal.category,
       title: goal.title,
-      target_quarter: goal.target_quarter,
+      target_quarter: normalizeQuarter(goal.target_quarter),
       status: 'achieved',
+      note: goal.note || '',
       promoted_ref_id: createdId,
       promoted_collection: targetCollection,
       is_public: goal.is_public,
@@ -474,29 +605,46 @@ export async function importFullBackup(
     const batch = writeBatch(db);
 
     if (payload.profile) {
+      const hydrated = hydrateProfile(payload.profile)!;
       batch.set(doc(db, 'profile', 'main'), {
-        ...payload.profile,
-        updated_at: payload.profile.updated_at || now,
+        ...hydrated,
+        updated_at: hydrated.updated_at || now,
       });
     }
 
     for (const s of payload.skills || []) {
       const { id, ...rest } = s;
-      batch.set(doc(db, 'skills', id), { ...rest, updated_at: rest.updated_at || now });
+      batch.set(doc(db, 'skills', id), {
+        ...rest,
+        level: Math.min(4, Math.max(1, Math.round(Number(rest.level) || 1))),
+        last_used_quarter: normalizeQuarter(rest.last_used_quarter),
+        updated_at: rest.updated_at || now,
+      });
     }
 
     for (const p of payload.projects || []) {
       const { id, ...rest } = p;
       batch.set(doc(db, 'projects', id), {
         ...rest,
+        quarter: normalizeQuarter(rest.quarter),
+        skill_ids: Array.from(new Set(rest.skill_ids || [])).slice(0, 30),
         created_at: rest.created_at || now,
         updated_at: rest.updated_at || now,
+      });
+    }
+
+    for (const ph of payload.project_photos || []) {
+      const { id, ...rest } = ph;
+      batch.set(doc(db, 'project_photos', id), {
+        ...rest,
+        created_at: rest.created_at || now,
       });
     }
 
     for (const r of payload.project_reviews || []) {
       batch.set(doc(db, 'project_reviews', r.project_id), {
         ...r,
+        contribution_pct: Math.min(100, Math.max(0, Math.round(Number(r.contribution_pct) || 0))),
         updated_at: r.updated_at || now,
       });
     }
@@ -516,7 +664,12 @@ export async function importFullBackup(
 
     for (const g of payload.goals || []) {
       const { id, ...rest } = g;
-      batch.set(doc(db, 'goals', id), { ...rest, updated_at: rest.updated_at || now });
+      batch.set(doc(db, 'goals', id), {
+        ...rest,
+        note: rest.note || '',
+        target_quarter: normalizeQuarter(rest.target_quarter),
+        updated_at: rest.updated_at || now,
+      });
     }
 
     for (const b of payload.blog_posts || []) {
