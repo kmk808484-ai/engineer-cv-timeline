@@ -39,6 +39,7 @@ import {
   computeSkillUsageMap,
   formatDday,
   getDaysUntilExpiry,
+  getPubCategory,
   getTodayIso,
   isCredentialExpired,
   isCredentialExpiringSoon,
@@ -161,13 +162,25 @@ export function HybridCvView() {
     );
   }, [visibleCreds]);
 
-  const paperCount = useMemo(
-    () => visiblePubs.filter((p) => p.type === 'paper').length,
+  const patentCount = useMemo(
+    () => visiblePubs.filter((p) => getPubCategory(p) === 'patent').length,
     [visiblePubs]
   );
-  const patentCount = useMemo(
-    () => visiblePubs.filter((p) => p.type === 'patent').length,
+  const paperCount = useMemo(
+    () => visiblePubs.filter((p) => getPubCategory(p) === 'paper').length,
     [visiblePubs]
+  );
+  const conferenceCount = useMemo(
+    () => visiblePubs.filter((p) => getPubCategory(p) === 'conference').length,
+    [visiblePubs]
+  );
+  const certCount = useMemo(
+    () => visibleCreds.filter((c) => c.type === 'cert').length,
+    [visibleCreds]
+  );
+  const languageCount = useMemo(
+    () => visibleCreds.filter((c) => c.type === 'english').length,
+    [visibleCreds]
   );
 
   const latestQuarter = useMemo(
@@ -190,17 +203,35 @@ export function HybridCvView() {
     if (editorMode || (bundle?.skills.length || 0) > 0) {
       items.push({ id: 'section-skills', label: '가능 SW · 기술' });
     }
-    if (editorMode || visiblePubs.length > 0) {
-      items.push({ id: 'section-pubs', label: '논문 · 특허' });
+    if (editorMode || patentCount > 0) {
+      items.push({ id: 'section-patents', label: '특허' });
     }
-    if (editorMode || visibleCreds.length > 0) {
-      items.push({ id: 'section-creds', label: '자격증 · 어학' });
+    if (editorMode || certCount > 0) {
+      items.push({ id: 'section-certs', label: '자격증' });
+    }
+    if (editorMode || paperCount > 0) {
+      items.push({ id: 'section-papers', label: '논문' });
+    }
+    if (editorMode || conferenceCount > 0) {
+      items.push({ id: 'section-conferences', label: '학술대회' });
+    }
+    if (editorMode || languageCount > 0) {
+      items.push({ id: 'section-languages', label: '어학 성적' });
     }
     if (editorMode || (bundle?.blog_posts.length || 0) > 0) {
       items.push({ id: 'section-blog', label: '기술 블로그' });
     }
     return items;
-  }, [editorMode, visibleGoals, visiblePubs, visibleCreds, bundle]);
+  }, [
+    editorMode,
+    visibleGoals,
+    patentCount,
+    certCount,
+    paperCount,
+    conferenceCount,
+    languageCount,
+    bundle,
+  ]);
 
   // Scroll-Spy observer
   useEffect(() => {
@@ -262,7 +293,7 @@ export function HybridCvView() {
   const handleSeedSample = async () => {
     if (
       !confirm(
-        'HVAC 엔지니어 초기 시드 데이터(프로필, 4분기 프로젝트+고과 KPI, 11개 SW, 논문·특허 4건, 자격·어학 5건, 목표 2건, 블로그 2건)를 생성할까요?'
+        'HVAC 엔지니어 초기 시드 데이터(프로필, 4분기 프로젝트+고과 KPI, 11개 SW, 특허·논문·학술대회 5건, 자격·어학 5건, 목표 2건, 블로그 2건)를 생성할까요?'
       )
     ) {
       return;
@@ -313,6 +344,7 @@ export function HybridCvView() {
         profile={profile}
         primaryEnglish={primaryEnglish}
         paperCount={paperCount}
+        conferenceCount={conferenceCount}
         patentCount={patentCount}
         topCoreSkills={topCoreSkills}
         selectedSkill={selectedSkill}
@@ -517,7 +549,7 @@ export function HybridCvView() {
                   }}
                   onDeletePub={async (id) => {
                     await deletePublicationPatent(id);
-                    showNotice('논문/특허 항목을 삭제했습니다.');
+                    showNotice('특허/논문/학술대회 항목을 삭제했습니다.');
                     await loadData();
                   }}
                   onSaveCred={async (input) => {
@@ -526,7 +558,7 @@ export function HybridCvView() {
                   }}
                   onDeleteCred={async (id) => {
                     await deleteCredential(id);
-                    showNotice('자격/어학 항목을 삭제했습니다.');
+                    showNotice('자격증/어학 항목을 삭제했습니다.');
                     await loadData();
                   }}
                   onSaveBlog={async (input) => {

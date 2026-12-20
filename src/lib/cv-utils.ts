@@ -17,6 +17,44 @@ import {
   PUB_STATUS_LABELS,
 } from '@/types/cv';
 
+export type PubCategory = 'patent' | 'paper' | 'conference';
+
+const CONFERENCE_PREFIX = '[학술대회]';
+const CONFERENCE_KEYWORD_RE =
+  /학술대회|학술발표대회|학술발표|컨퍼런스|심포지엄|conference|symposium|proceedings|workshop|congress|colloquium/i;
+const JOURNAL_KEYWORD_RE = /논문집|journal|scie|ssci|kci|transactions/i;
+
+export function isConferencePub(pub: Pick<PublicationPatent, 'type' | 'venue_or_number'>): boolean {
+  if (pub.type !== 'paper') return false;
+  const venue = (pub.venue_or_number || '').trim();
+  if (venue.startsWith(CONFERENCE_PREFIX)) return true;
+  if (JOURNAL_KEYWORD_RE.test(venue)) return false;
+  return CONFERENCE_KEYWORD_RE.test(venue);
+}
+
+export function getPubCategory(pub: Pick<PublicationPatent, 'type' | 'venue_or_number'>): PubCategory {
+  if (pub.type === 'patent') return 'patent';
+  return isConferencePub(pub) ? 'conference' : 'paper';
+}
+
+export function getPubCategoryLabel(category: PubCategory): string {
+  if (category === 'patent') return '특허';
+  if (category === 'conference') return '학술대회';
+  return '논문';
+}
+
+export function formatPubVenue(venueOrNumber: string): string {
+  return (venueOrNumber || '').replace(/^\[학술대회\]\s*/, '').trim() || '-';
+}
+
+export function encodePubVenue(category: PubCategory, venueOrNumber: string): string {
+  const cleaned = formatPubVenue(venueOrNumber);
+  if (category === 'conference') {
+    return `${CONFERENCE_PREFIX} ${cleaned === '-' ? '학술발표' : cleaned}`;
+  }
+  return cleaned;
+}
+
 export function parseQuarterValue(quarter: string): number {
   const normalized = quarter.trim().replace(/\s+/, '-');
   const m = /^(\d{4})-Q([1-4])$/.exec(normalized);
@@ -158,9 +196,16 @@ export function generateReviewMarkdown(
     .filter((pub) => isQuarterInRange(dateToQuarter(pub.published_at), fromQuarter, toQuarter))
     .sort((a, b) => b.published_at.localeCompare(a.published_at));
 
+  const matchedPatents = matchedPubs.filter((pub) => getPubCategory(pub) === 'patent');
+  const matchedPapers = matchedPubs.filter((pub) => getPubCategory(pub) === 'paper');
+  const matchedConfs = matchedPubs.filter((pub) => getPubCategory(pub) === 'conference');
+
   const matchedCreds = bundle.credentials
     .filter((c) => isQuarterInRange(dateToQuarter(c.acquired_at), fromQuarter, toQuarter))
     .sort((a, b) => b.acquired_at.localeCompare(a.acquired_at));
+
+  const matchedCerts = matchedCreds.filter((c) => c.type === 'cert');
+  const matchedLangs = matchedCreds.filter((c) => c.type === 'english');
 
   const lines: string[] = [];
   const profileName = bundle.profile?.name || '김엔지니어';
@@ -171,11 +216,22 @@ export function generateReviewMarkdown(
   );
   lines.push(`- **집계 기간**: ${fromQuarter} ~ ${toQuarter}`);
   lines.push(
-    `- **요약**: 프로젝트 ${matchedProjects.length}건 · 달성 목표 ${matchedGoals.length}건 · 논문/특허 ${matchedPubs.length}건 · 자격/어학 ${matchedCreds.length}건`
+    `- **요약**: 목표 ${matchedGoals.length}건 · 프로젝트 ${matchedProjects.length}건 · 특허 ${matchedPatents.length}건 · 자격증 ${matchedCerts.length}건 · 논문 ${matchedPapers.length}건 · 학술대회 ${matchedConfs.length}건 · 어학 ${matchedLangs.length}건`
   );
   lines.push('');
 
-  lines.push('## 1. 분기별 핵심 프로젝트 및 KPI 실적');
+  lines.push('## 1. 달성 목표 (Roadmap Achievements)');
+  lines.push('');
+  if (matchedGoals.length === 0) {
+    lines.push('_해당 기간에 달성 완료된 목표가 없습니다._');
+  } else {
+    for (const g of matchedGoals) {
+      lines.push(`- [${g.target_quarter}] **${GOAL_CATEGORY_LABELS[g.category]}** — ${g.title}`);
+    }
+  }
+  lines.push('');
+
+  lines.push('## 2. 분기별 핵심 프로젝트 및 KPI 실적');
   lines.push('');
   if (matchedProjects.length === 0) {
     lines.push('_해당 기간에 등록된 프로젝트가 없습니다._');
@@ -223,44 +279,74 @@ export function generateReviewMarkdown(
     }
   }
 
-  lines.push('## 2. 달성 목표 (Roadmap Achievements)');
+  lines.push('## 3. 특허 실적 (사내 비공개 직무발명 포함)');
   lines.push('');
-  if (matchedGoals.length === 0) {
-    lines.push('_해당 기간에 달성 완료된 목표가 없습니다._');
+  if (matchedPatents.length === 0) {
+    lines.push('_해당 기간에 등록된 특허가 없습니다._');
   } else {
-    for (const g of matchedGoals) {
-      lines.push(`- [${g.target_quarter}] **${GOAL_CATEGORY_LABELS[g.category]}** — ${g.title}`);
-    }
-  }
-  lines.push('');
-
-  lines.push('## 3. 논문 · 특허 실적 (사내 비공개 직무발명 포함)');
-  lines.push('');
-  if (matchedPubs.length === 0) {
-    lines.push('_해당 기간에 등록된 논문/특허가 없습니다._');
-  } else {
-    lines.push('| 구분 | 제목 | 학회 / 출원번호 | 상태 | 저자 역할 | 일자 | 공개 |');
-    lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- |');
-    for (const pub of matchedPubs) {
-      lines.push(
-        `| ${pub.type === 'paper' ? '논문' : '특허'} | ${pub.title} | ${pub.venue_or_number} | ${PUB_STATUS_LABELS[pub.status]} | ${pub.author_role} | ${pub.published_at} | ${pub.is_public ? '공개' : '비공개'} |`
-      );
-    }
-  }
-  lines.push('');
-
-  lines.push('## 4. 취득 자격증 및 어학 성적');
-  lines.push('');
-  if (matchedCreds.length === 0) {
-    lines.push('_해당 기간에 취득한 자격증/어학 성적이 없습니다._');
-  } else {
-    lines.push('| 구분 | 명칭 | 발급기관 | 등급/점수 | 취득일 | 만료일 |');
+    lines.push('| 제목 | 출원 · 등록번호 | 상태 | 발명자 역할 | 일자 | 공개 |');
     lines.push('| :--- | :--- | :--- | :--- | :--- | :--- |');
-    for (const c of matchedCreds) {
-      const exp = getEffectiveExpiresAt(c) || '영구';
+    for (const pub of matchedPatents) {
       lines.push(
-        `| ${c.type === 'english' ? '어학' : '자격증'} | ${c.name} | ${c.issuer} | ${c.score_or_grade} | ${c.acquired_at} | ${exp} |`
+        `| ${pub.title} | ${formatPubVenue(pub.venue_or_number)} | ${PUB_STATUS_LABELS[pub.status]} | ${pub.author_role} | ${pub.published_at} | ${pub.is_public ? '공개' : '비공개'} |`
       );
+    }
+  }
+  lines.push('');
+
+  lines.push('## 4. 취득 자격증');
+  lines.push('');
+  if (matchedCerts.length === 0) {
+    lines.push('_해당 기간에 취득한 자격증이 없습니다._');
+  } else {
+    lines.push('| 명칭 | 발급기관 | 등급/결과 | 취득일 |');
+    lines.push('| :--- | :--- | :--- | :--- |');
+    for (const c of matchedCerts) {
+      lines.push(`| ${c.name} | ${c.issuer} | ${c.score_or_grade} | ${c.acquired_at} |`);
+    }
+  }
+  lines.push('');
+
+  lines.push('## 5. 논문 실적');
+  lines.push('');
+  if (matchedPapers.length === 0) {
+    lines.push('_해당 기간에 등록된 논문이 없습니다._');
+  } else {
+    lines.push('| 제목 | 저널 · DOI | 상태 | 저자 역할 | 일자 | 공개 |');
+    lines.push('| :--- | :--- | :--- | :--- | :--- | :--- |');
+    for (const pub of matchedPapers) {
+      lines.push(
+        `| ${pub.title} | ${formatPubVenue(pub.venue_or_number)} | ${PUB_STATUS_LABELS[pub.status]} | ${pub.author_role} | ${pub.published_at} | ${pub.is_public ? '공개' : '비공개'} |`
+      );
+    }
+  }
+  lines.push('');
+
+  lines.push('## 6. 학술대회 발표 실적');
+  lines.push('');
+  if (matchedConfs.length === 0) {
+    lines.push('_해당 기간에 등록된 학술대회 발표가 없습니다._');
+  } else {
+    lines.push('| 제목 | 학술대회명 | 상태 | 저자 역할 | 일자 | 공개 |');
+    lines.push('| :--- | :--- | :--- | :--- | :--- | :--- |');
+    for (const pub of matchedConfs) {
+      lines.push(
+        `| ${pub.title} | ${formatPubVenue(pub.venue_or_number)} | ${PUB_STATUS_LABELS[pub.status]} | ${pub.author_role} | ${pub.published_at} | ${pub.is_public ? '공개' : '비공개'} |`
+      );
+    }
+  }
+  lines.push('');
+
+  lines.push('## 7. 어학 성적');
+  lines.push('');
+  if (matchedLangs.length === 0) {
+    lines.push('_해당 기간에 취득한 어학 성적이 없습니다._');
+  } else {
+    lines.push('| 명칭 | 발급기관 | 점수/등급 | 취득일 | 만료일 |');
+    lines.push('| :--- | :--- | :--- | :--- | :--- |');
+    for (const c of matchedLangs) {
+      const exp = getEffectiveExpiresAt(c) || '영구';
+      lines.push(`| ${c.name} | ${c.issuer} | ${c.score_or_grade} | ${c.acquired_at} | ${exp} |`);
     }
   }
   lines.push('');
@@ -454,6 +540,18 @@ export function buildSampleCvSeedData(): Omit<FullBackupPayload, 'exported_at' |
       url: '',
       published_at: '2026-11-28',
       is_public: false,
+      updated_at: now,
+    },
+    {
+      id: 'pub-2026-sarek-conf',
+      type: 'paper',
+      title: '고밀도 AI 서버존 공랭·수랭 하이브리드 배관 및 디퓨저 배치에 따른 CFD 열성능 평가',
+      venue_or_number: '[학술대회] 대한설비공학회 2026 하계학술발표대회',
+      status: 'registered',
+      author_role: '발표자 / 제1저자',
+      url: '',
+      published_at: '2026-06-19',
+      is_public: true,
       updated_at: now,
     },
   ];

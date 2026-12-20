@@ -28,6 +28,7 @@ interface SidebarProps {
   profile: Profile;
   primaryEnglish: Credential | null;
   paperCount: number;
+  conferenceCount: number;
   patentCount: number;
   topCoreSkills: Skill[];
   selectedSkill: string;
@@ -46,6 +47,7 @@ export function Sidebar({
   profile,
   primaryEnglish,
   paperCount,
+  conferenceCount,
   patentCount,
   topCoreSkills,
   selectedSkill,
@@ -447,9 +449,9 @@ export function Sidebar({
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt style={{ color: 'var(--sidebar-muted)' }}>논문 · 특허</dt>
-                <dd className="mono-scaled font-medium tabular-nums">
-                  논문 {paperCount} · 특허 {patentCount}
+                <dt style={{ color: 'var(--sidebar-muted)' }}>실적 요약</dt>
+                <dd className="mono-scaled font-medium tabular-nums text-right">
+                  특허 {patentCount} · 논문 {paperCount} · 학술 {conferenceCount}
                 </dd>
               </div>
             </dl>

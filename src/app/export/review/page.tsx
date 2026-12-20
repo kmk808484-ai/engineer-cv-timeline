@@ -16,8 +16,11 @@ import { fetchCvBundle } from '@/lib/firestore-data';
 import {
   compareQuartersDesc,
   dateToQuarter,
+  formatPubVenue,
   generateReviewMarkdown,
   getAllQuarters,
+  getPubCategory,
+  getPubCategoryLabel,
   isQuarterInRange,
 } from '@/lib/cv-utils';
 import { PUB_STATUS_LABELS, type CvBundle } from '@/types/cv';
@@ -253,8 +256,12 @@ export default function ExportReviewPage() {
                   고과 요약 테이블 ({fromQuarter} ~ {toQuarter})
                 </h2>
                 <span className="font-mono text-xs text-[#0F6B63] tabular-nums">
-                  프로젝트 {matchedProjects.length} · 논문/특허 {matchedPubs.length} · 자격/어학{' '}
-                  {matchedCreds.length}
+                  프로젝트 {matchedProjects.length} · 특허{' '}
+                  {matchedPubs.filter((p) => getPubCategory(p) === 'patent').length} · 자격증{' '}
+                  {matchedCreds.filter((c) => c.type === 'cert').length} · 논문{' '}
+                  {matchedPubs.filter((p) => getPubCategory(p) === 'paper').length} · 학술대회{' '}
+                  {matchedPubs.filter((p) => getPubCategory(p) === 'conference').length} · 어학{' '}
+                  {matchedCreds.filter((c) => c.type === 'english').length}
                 </span>
               </div>
 
@@ -313,29 +320,109 @@ export default function ExportReviewPage() {
                 </table>
               </div>
 
-              {matchedPubs.length > 0 && (
+              {matchedPubs.filter((p) => getPubCategory(p) === 'patent').length > 0 && (
                 <div>
                   <h3 className="text-sm font-bold text-[#0F172A] mb-2">
-                    기간 내 논문 · 특허 (사내 비공개 포함)
+                    기간 내 특허 (사내 비공개 포함)
                   </h3>
                   <ul className="space-y-1.5 text-xs text-[#334155]">
-                    {matchedPubs.map((pub) => (
-                      <li key={pub.id} className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-bold text-[#0F6B63]">
-                          [{pub.type === 'paper' ? '논문' : '특허'}]
-                        </span>
-                        <span className="font-medium text-[#0F172A]">{pub.title}</span>
-                        <span className="font-mono text-[#475569]">
-                          ({pub.venue_or_number} · {PUB_STATUS_LABELS[pub.status]} ·{' '}
-                          {pub.published_at})
-                        </span>
-                        {!pub.is_public && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-mono bg-amber-100 text-amber-800">
-                            비공개
+                    {matchedPubs
+                      .filter((p) => getPubCategory(p) === 'patent')
+                      .map((pub) => (
+                        <li key={pub.id} className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[#0F6B63]">
+                            [{getPubCategoryLabel(getPubCategory(pub))}]
                           </span>
-                        )}
-                      </li>
-                    ))}
+                          <span className="font-medium text-[#0F172A]">{pub.title}</span>
+                          <span className="font-mono text-[#475569]">
+                            ({formatPubVenue(pub.venue_or_number)} · {PUB_STATUS_LABELS[pub.status]} ·{' '}
+                            {pub.published_at})
+                          </span>
+                          {!pub.is_public && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-mono bg-amber-100 text-amber-800">
+                              비공개
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+
+              {matchedCreds.filter((c) => c.type === 'cert').length > 0 && (
+                <div>
+                  <h3 className="text-sm font-bold text-[#0F172A] mb-2">기간 내 자격증</h3>
+                  <ul className="space-y-1.5 text-xs text-[#334155]">
+                    {matchedCreds
+                      .filter((c) => c.type === 'cert')
+                      .map((c) => (
+                        <li key={c.id} className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[#0F6B63]">[자격증]</span>
+                          <span className="font-medium text-[#0F172A]">{c.name}</span>
+                          <span className="font-mono text-[#475569]">
+                            ({c.issuer} · {c.score_or_grade} · {c.acquired_at})
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+
+              {matchedPubs.filter((p) => getPubCategory(p) === 'paper').length > 0 && (
+                <div>
+                  <h3 className="text-sm font-bold text-[#0F172A] mb-2">기간 내 논문</h3>
+                  <ul className="space-y-1.5 text-xs text-[#334155]">
+                    {matchedPubs
+                      .filter((p) => getPubCategory(p) === 'paper')
+                      .map((pub) => (
+                        <li key={pub.id} className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[#3730A3]">[논문]</span>
+                          <span className="font-medium text-[#0F172A]">{pub.title}</span>
+                          <span className="font-mono text-[#475569]">
+                            ({formatPubVenue(pub.venue_or_number)} · {PUB_STATUS_LABELS[pub.status]} ·{' '}
+                            {pub.published_at})
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+
+              {matchedPubs.filter((p) => getPubCategory(p) === 'conference').length > 0 && (
+                <div>
+                  <h3 className="text-sm font-bold text-[#0F172A] mb-2">기간 내 학술대회</h3>
+                  <ul className="space-y-1.5 text-xs text-[#334155]">
+                    {matchedPubs
+                      .filter((p) => getPubCategory(p) === 'conference')
+                      .map((pub) => (
+                        <li key={pub.id} className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-amber-800">[학술대회]</span>
+                          <span className="font-medium text-[#0F172A]">{pub.title}</span>
+                          <span className="font-mono text-[#475569]">
+                            ({formatPubVenue(pub.venue_or_number)} · {PUB_STATUS_LABELS[pub.status]} ·{' '}
+                            {pub.published_at})
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+
+              {matchedCreds.filter((c) => c.type === 'english').length > 0 && (
+                <div>
+                  <h3 className="text-sm font-bold text-[#0F172A] mb-2">기간 내 어학 성적</h3>
+                  <ul className="space-y-1.5 text-xs text-[#334155]">
+                    {matchedCreds
+                      .filter((c) => c.type === 'english')
+                      .map((c) => (
+                        <li key={c.id} className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[#3730A3]">[어학]</span>
+                          <span className="font-medium text-[#0F172A]">{c.name}</span>
+                          <span className="font-mono text-[#475569]">
+                            ({c.issuer} · {c.score_or_grade} · {c.acquired_at})
+                          </span>
+                        </li>
+                      ))}
                   </ul>
                 </div>
               )}
